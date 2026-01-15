@@ -30,6 +30,7 @@ export interface Message {
   status: MessageStatus;
   isEdited?: boolean;
   isDeleted?: boolean;
+  replyToId?: string;
 }
 
 export interface Conversation {

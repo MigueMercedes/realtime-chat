@@ -74,7 +74,8 @@ backend/
 
 ## 🗄️ Base de Datos
 
-SQLite se usa para facilitar el setup. La base de datos se crea automáticamente en `prisma/dev.db` al ejecutar las migraciones.
+SQLite se usa para facilitar el setup. La base de datos se crea automáticamente en `prisma/dev.db` al ejecutar las migraciones con el comando `npm run prisma:init`. Para ver la base de datos en el navegador, ejecutar el comando `npm run prisma:studio`.
+
 
 ## 🔐 Autenticación
 

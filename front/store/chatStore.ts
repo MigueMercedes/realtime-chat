@@ -9,6 +9,7 @@ interface ChatState {
   messages: Record<string, Message[]>; // Map of conversationId -> Message[]
   presence: Record<string, UserStatus>; // Map of userId -> UserStatus
   typingUsers: Record<string, Set<string>>; // Map of conversationId -> Set of userIds typing
+  readReceipts: Record<string, Set<string>>; // Map of messageId -> Set of userIds who read it
   
   // Actions
   setCurrentUser: (user: User) => void;
@@ -23,6 +24,8 @@ interface ChatState {
   incrementUnread: (conversationId: string) => void;
   clearUnread: (conversationId: string) => void;
   addConversation: (conversation: Conversation) => void;
+  prependMessages: (conversationId: string, newMessages: Message[]) => void;
+  addReadReceipt: (messageId: string, userId: string) => void;
 }
 
 export const useChatStore = create<ChatState>((set) => ({
@@ -32,6 +35,7 @@ export const useChatStore = create<ChatState>((set) => ({
   messages: {},
   presence: {},
   typingUsers: {},
+  readReceipts: {},
 
   setCurrentUser: (user) => set({ currentUser: user }),
   
@@ -168,6 +172,33 @@ export const useChatStore = create<ChatState>((set) => ({
     // Add to beginning of list (most recent first)
     return {
       conversations: [conversation, ...state.conversations]
+    };
+  }),
+
+  prependMessages: (conversationId, newMessages) => set((state) => {
+    const existingMessages = state.messages[conversationId] || [];
+    // Filter out duplicates
+    const existingIds = new Set(existingMessages.map(m => m.id));
+    const uniqueNewMessages = newMessages.filter(m => !existingIds.has(m.id));
+    
+    return {
+      messages: {
+        ...state.messages,
+        [conversationId]: [...uniqueNewMessages, ...existingMessages]
+      }
+    };
+  }),
+
+  addReadReceipt: (messageId, userId) => set((state) => {
+    const currentReceipts = state.readReceipts[messageId] || new Set();
+    const newReceipts = new Set(currentReceipts);
+    newReceipts.add(userId);
+    
+    return {
+      readReceipts: {
+        ...state.readReceipts,
+        [messageId]: newReceipts
+      }
     };
   }),
 }));

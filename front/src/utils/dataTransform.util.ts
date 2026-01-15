@@ -45,6 +45,7 @@ export function transformMessage(backendMsg: BackendMessage): Message {
     status: MessageStatus.SENT, // Backend doesn't track delivery status, default to SENT
     isEdited: backendMsg.is_edited,
     isDeleted: backendMsg.is_deleted,
+    replyToId: backendMsg.reply_to_id || undefined,
   };
 }
 

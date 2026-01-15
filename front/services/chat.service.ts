@@ -205,4 +205,23 @@ export const chatService = {
       method: 'DELETE',
     });
   },
+
+  async getConversationById(conversationId: string): Promise<Conversation> {
+    const response = await fetchWithAuth(`${API_CONFIG.baseURL}/api/conversations/${conversationId}`);
+    const backendConv: BackendConversation = await response.json();
+    return transformConversation(backendConv);
+  },
+
+  async addParticipant(conversationId: string, userId: string): Promise<void> {
+    await fetchWithAuth(`${API_CONFIG.baseURL}/api/conversations/${conversationId}/participants`, {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+  },
+
+  async removeParticipant(conversationId: string, userId: string): Promise<void> {
+    await fetchWithAuth(`${API_CONFIG.baseURL}/api/conversations/${conversationId}/participants/${userId}`, {
+      method: 'DELETE',
+    });
+  },
 };
