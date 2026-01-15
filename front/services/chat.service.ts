@@ -19,7 +19,7 @@ interface BackendConversation {
     last_read_at?: string | null;
     is_muted: boolean;
   }>;
-  _presence?: Record<string, string>; // Optional presence map: userId -> status
+  _presence?: Record<string, string | { status: string; last_seen_at: string }>; // Optional presence map: userId -> status or {status, last_seen_at}
 }
 
 interface BackendMessage {

@@ -47,11 +47,17 @@ export class ConversationsController {
       // Get presence for all participants
       const presences = await presenceService.getPresencesForUsers(Array.from(allParticipantIds));
       
-      // Attach presence metadata to response
+      // Attach presence metadata to response (including last_seen_at)
       const conversationsWithPresence = conversations.map(conv => ({
         ...conv,
         _presence: Object.fromEntries(
-          conv.participants.map(p => [p.user_id, presences.get(p.user_id)?.status || 'offline'])
+          conv.participants.map(p => {
+            const presence = presences.get(p.user_id);
+            return [p.user_id, {
+              status: presence?.status || 'offline',
+              last_seen_at: presence?.last_seen_at?.toISOString() || new Date().toISOString(),
+            }];
+          })
         )
       }));
       

@@ -6,6 +6,7 @@ import MessageInput from './MessageInput';
 import TypingIndicator from './TypingIndicator';
 import { useWebSocket } from '../hooks/useWebSocket';
 import PresenceIndicator from './PresenceIndicator';
+import { formatLastSeen } from '../src/utils/date.util';
 
 const ChatWindow: React.FC = () => {
   const { activeConversationId, conversations, messages, presence, currentUser } = useChatStore();
@@ -74,7 +75,13 @@ const ChatWindow: React.FC = () => {
             <p className="text-[10px] text-gray-500 uppercase tracking-wider font-semibold">
               {isGroup 
                 ? `${participantCount} ${participantCount === 1 ? 'member' : 'members'}`
-                : status === 'online' ? 'Active now' : status === 'away' ? 'Away' : 'Offline'
+                : status === 'online' 
+                  ? 'Active now' 
+                  : status === 'away' 
+                    ? 'Away' 
+                    : otherParticipant?.lastSeen
+                      ? `Last seen ${formatLastSeen(otherParticipant.lastSeen)}`
+                      : 'Offline'
               }
             </p>
           </div>

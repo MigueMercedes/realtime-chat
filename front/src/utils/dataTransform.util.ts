@@ -48,18 +48,30 @@ export function transformMessage(backendMsg: BackendMessage): Message {
   };
 }
 
-export function transformParticipant(backendPart: BackendParticipant, presenceStatus?: string): User {
+export function transformParticipant(backendPart: BackendParticipant, presenceData?: string | { status: string; last_seen_at: string }): User {
   // For now, we don't have user details, so we'll create a basic user
   // In a real app, you'd fetch user details from a users service
-  const status = presenceStatus 
-    ? transformPresenceStatus(presenceStatus)
-    : UserStatus.OFFLINE; // Default to offline if no presence info
+  
+  let status: UserStatus;
+  let lastSeen: string | undefined;
+  
+  if (typeof presenceData === 'string') {
+    // Legacy format: just status string
+    status = transformPresenceStatus(presenceData);
+  } else if (presenceData && typeof presenceData === 'object') {
+    // New format: object with status and last_seen_at
+    status = transformPresenceStatus(presenceData.status);
+    lastSeen = presenceData.last_seen_at;
+  } else {
+    status = UserStatus.OFFLINE; // Default to offline if no presence info
+  }
   
   return {
     id: backendPart.user_id,
     name: `User ${backendPart.user_id.slice(0, 8)}`, // Temporary name
     avatar: `https://i.pravatar.cc/150?u=${backendPart.user_id}`,
     status,
+    lastSeen,
   };
 }
 
@@ -68,9 +80,10 @@ export function transformConversation(
   lastMessage?: Message,
   unreadCount: number = 0
 ): Conversation {
-  const participants = backendConv.participants.map(p => 
-    transformParticipant(p, backendConv._presence?.[p.user_id])
-  );
+  const participants = backendConv.participants.map(p => {
+    const presenceData = backendConv._presence?.[p.user_id];
+    return transformParticipant(p, presenceData);
+  });
 
   return {
     id: backendConv.id,
