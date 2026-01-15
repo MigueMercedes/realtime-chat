@@ -51,7 +51,8 @@ export type ChatEvent =
   | 'read_receipt' 
   | 'presence' 
   | 'participant_joined' 
-  | 'participant_left';
+  | 'participant_left'
+  | 'error';
 
 export interface WSPayload {
   event: ChatEvent;

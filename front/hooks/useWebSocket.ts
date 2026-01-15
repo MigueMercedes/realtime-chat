@@ -212,6 +212,17 @@ export const useWebSocket = () => {
         case 'presence':
           if (data.userId && data.status) {
             updatePresence(data.userId, transformPresenceStatus(data.status));
+            // Update lastSeen if provided in the event
+            if (data.lastSeenAt) {
+              const { conversations, setConversations } = useChatStore.getState();
+              const updatedConvs = conversations.map(conv => ({
+                ...conv,
+                participants: conv.participants.map(p => 
+                  p.id === data.userId ? { ...p, lastSeen: data.lastSeenAt } : p
+                )
+              }));
+              setConversations(updatedConvs);
+            }
           }
           break;
 
@@ -336,5 +347,14 @@ export const useWebSocket = () => {
     }));
   }, []);
 
-  return { sendMessage, sendTyping };
+  const sendPresence = useCallback((status: 'online' | 'away' | 'offline') => {
+    if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) return;
+    
+    socketRef.current.send(JSON.stringify({
+      event: 'presence',
+      data: { status }
+    }));
+  }, []);
+
+  return { sendMessage, sendTyping, sendPresence };
 };

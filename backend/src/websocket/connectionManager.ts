@@ -83,6 +83,9 @@ export class ConnectionManager {
           logger.error('Failed to update presence on disconnect', error);
         });
 
+        // Get updated presence with last_seen_at
+        const updatedPresence = await presenceService.getPresence(userId).catch(() => null);
+
         // Broadcast presence update to all conversations where this user participates
         try {
           const conversations = await conversationRepository.findByUserId(userId);
@@ -99,6 +102,7 @@ export class ConnectionManager {
                 data: {
                   userId,
                   status: 'offline',
+                  lastSeenAt: updatedPresence?.last_seen_at?.toISOString(),
                 },
               });
             }

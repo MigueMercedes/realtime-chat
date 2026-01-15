@@ -9,7 +9,7 @@ interface BackendConversation {
   created_at: string;
   updated_at: string;
   participants: BackendParticipant[];
-  _presence?: Record<string, string>; // Optional presence map: userId -> status
+  _presence?: Record<string, string | { status: string; last_seen_at: string }>; // Optional presence map: userId -> status or {status, last_seen_at}
 }
 
 interface BackendParticipant {

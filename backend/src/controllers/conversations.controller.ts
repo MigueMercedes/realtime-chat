@@ -55,7 +55,7 @@ export class ConversationsController {
             const presence = presences.get(p.user_id);
             return [p.user_id, {
               status: presence?.status || 'offline',
-              last_seen_at: presence?.last_seen_at?.toISOString() || new Date().toISOString(),
+              last_seen_at: presence?.last_seen_at?.toISOString() || null,
             }];
           })
         )
