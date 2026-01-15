@@ -1,0 +1,70 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model Conversation {
+  id         String    @id @default(cuid())
+  type       String    // "direct" | "group"
+  name       String?   // Nullable for direct conversations
+  created_by String
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+
+  participants Participant[]
+  messages      Message[]
+
+  @@index([created_by])
+  @@index([type])
+}
+
+model Participant {
+  id              String       @id @default(cuid())
+  conversation_id String
+  user_id         String
+  role            String       @default("member") // "owner" | "admin" | "member"
+  joined_at       DateTime     @default(now())
+  last_read_at    DateTime?
+  is_muted        Boolean      @default(false)
+
+  conversation Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+
+  @@unique([conversation_id, user_id])
+  @@index([user_id])
+  @@index([conversation_id])
+}
+
+model Message {
+  id              String    @id @default(cuid())
+  conversation_id String
+  sender_id       String
+  content         String
+  message_type    String    @default("text") // "text" | "image" | "file" | "system"
+  reply_to_id     String?   // Nullable for replies
+  is_edited       Boolean   @default(false)
+  is_deleted      Boolean   @default(false)
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  conversation Conversation @relation(fields: [conversation_id], references: [id], onDelete: Cascade)
+
+  @@index([conversation_id])
+  @@index([sender_id])
+  @@index([created_at])
+}
+
+model UserPresence {
+  user_id        String   @id
+  status         String   @default("offline") // "online" | "away" | "offline"
+  last_seen_at   DateTime @default(now())
+  current_device String?
+
+  @@index([status])
+}

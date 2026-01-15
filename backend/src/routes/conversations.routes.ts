@@ -1,0 +1,14 @@
+import { Router } from 'express';
+import { conversationsController } from '../controllers/conversations.controller.js';
+import { authMiddleware } from '../middlewares/auth.middleware.js';
+
+const router = Router();
+
+router.post('/', authMiddleware, (req, res) => conversationsController.create(req, res));
+router.get('/', authMiddleware, (req, res) => conversationsController.list(req, res));
+router.get('/:id', authMiddleware, (req, res) => conversationsController.getById(req, res));
+router.post('/:id/participants', authMiddleware, (req, res) => conversationsController.addParticipant(req, res));
+router.delete('/:id/participants/:userId', authMiddleware, (req, res) => conversationsController.removeParticipant(req, res));
+router.get('/:id/messages', authMiddleware, (req, res) => conversationsController.getMessages(req, res));
+
+export default router;
