@@ -26,7 +26,8 @@ export const useWebSocket = () => {
     incrementUnread,
     currentUser,
     setActiveConversation,
-    messages
+    messages,
+    addReadReceipt
   } = useChatStore();
 
   const connect = useCallback(() => {
@@ -59,8 +60,12 @@ export const useWebSocket = () => {
         
         // Sync missed messages for all conversations
         const syncPromises: Promise<void>[] = [];
-        Object.keys(messages).forEach((conversationId) => {
-          const convMessages = messages[conversationId];
+        const currentMessages = useChatStore.getState().messages;
+        const currentActiveConversationId = useChatStore.getState().activeConversationId;
+        const currentUserState = useChatStore.getState().currentUser;
+        
+        Object.keys(currentMessages).forEach((conversationId) => {
+          const convMessages = currentMessages[conversationId];
           if (convMessages && convMessages.length > 0) {
             // Get the most recent message timestamp
             const lastMessage = convMessages[convMessages.length - 1];
@@ -73,7 +78,7 @@ export const useWebSocket = () => {
                   // Add missed messages to store
                   missedMessages.forEach(msg => {
                     addMessage(msg, conversationId);
-                    if (msg.senderId !== currentUser?.id && conversationId !== activeConversationId) {
+                    if (msg.senderId !== currentUserState?.id && conversationId !== currentActiveConversationId) {
                       incrementUnread(conversationId);
                     }
                   });
@@ -97,12 +102,12 @@ export const useWebSocket = () => {
         });
 
         // Join active conversation if any
-        if (activeConversationId) {
+        if (currentActiveConversationId) {
           socket.send(JSON.stringify({
             event: 'join',
-            data: { conversationId: activeConversationId }
+            data: { conversationId: currentActiveConversationId }
           }));
-          joinedRoomsRef.current.add(activeConversationId);
+          joinedRoomsRef.current.add(currentActiveConversationId);
         }
       };
 
@@ -138,7 +143,7 @@ export const useWebSocket = () => {
     } catch (error) {
       console.error('Failed to create WebSocket connection:', error);
     }
-  }, [currentUser, activeConversationId]);
+  }, [currentUser?.id, addMessage, incrementUnread]);
 
   const handleMessage = useCallback((event: MessageEvent) => {
     try {
@@ -190,8 +195,9 @@ export const useWebSocket = () => {
           break;
 
         case 'read_receipt':
-          if (data.messageId && data.conversationId) {
+          if (data.messageId && data.conversationId && data.userId) {
             updateMessageStatus(data.messageId, data.conversationId, MessageStatus.READ);
+            addReadReceipt(data.messageId, data.userId);
           }
           break;
 
@@ -275,7 +281,6 @@ export const useWebSocket = () => {
     if (!currentUser?.id) return;
 
     isManualCloseRef.current = false;
-    const userId = currentUser.id;
     
     // Only connect if not already connected
     if (socketRef.current?.readyState === WebSocket.OPEN) {
@@ -296,10 +301,9 @@ export const useWebSocket = () => {
       }
       joinedRoomsRef.current.clear();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser?.id, messages]); // Include messages to track for sync
+  }, [currentUser?.id, connect]); // Removed 'messages' to prevent unnecessary reconnections
 
-  const sendMessage = useCallback((conversationId: string, content: string) => {
+  const sendMessage = useCallback((conversationId: string, content: string, replyToId?: string) => {
     if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) {
       console.warn('WebSocket not connected');
       return;
@@ -319,7 +323,8 @@ export const useWebSocket = () => {
       senderId: currentUser.id,
       content,
       timestamp: new Date().toISOString(),
-      status: MessageStatus.SENDING
+      status: MessageStatus.SENDING,
+      replyToId,
     };
 
     addMessage(optimisticMessage, conversationId);
@@ -330,6 +335,7 @@ export const useWebSocket = () => {
       data: {
         conversationId,
         content,
+        replyToId,
       }
     }));
 

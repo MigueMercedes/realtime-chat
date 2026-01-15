@@ -4,17 +4,13 @@ import { chatService } from './services/chat.service';
 import { authService } from './src/services/auth.service';
 import ConversationList from './components/ConversationList';
 import ChatWindow from './components/ChatWindow';
-import { useWebSocket } from './hooks/useWebSocket';
 
 const App: React.FC = () => {
   const { setCurrentUser, setConversations, updatePresence } = useChatStore();
-  const { sendPresence } = useWebSocket();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [needsAuth, setNeedsAuth] = useState(false);
   const [userIdInput, setUserIdInput] = useState('');
-  const inactivityTimeoutRef = useRef<number | null>(null);
-  const AWAY_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes of inactivity
 
   useEffect(() => {
     const init = async () => {
@@ -59,69 +55,6 @@ const App: React.FC = () => {
     init();
   }, [setCurrentUser, setConversations, updatePresence]);
 
-  // Auto-away detection based on user activity
-  useEffect(() => {
-    if (needsAuth || loading) return;
-
-    const resetAwayTimeout = () => {
-      // Clear existing timeout
-      if (inactivityTimeoutRef.current) {
-        clearTimeout(inactivityTimeoutRef.current);
-      }
-
-      // Set user back to online if they were away
-      const currentStatus = useChatStore.getState().presence[useChatStore.getState().currentUser?.id || ''];
-      if (currentStatus === 'away') {
-        sendPresence('online');
-      }
-
-      // Set new timeout to go away after inactivity
-      inactivityTimeoutRef.current = window.setTimeout(() => {
-        sendPresence('away');
-      }, AWAY_TIMEOUT_MS);
-    };
-
-    // Reset timeout on user activity
-    const handleActivity = () => {
-      resetAwayTimeout();
-    };
-
-    // Handle page visibility changes
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        // Page is hidden, set away
-        if (inactivityTimeoutRef.current) {
-          clearTimeout(inactivityTimeoutRef.current);
-        }
-        sendPresence('away');
-      } else {
-        // Page is visible again, set online and reset timeout
-        sendPresence('online');
-        resetAwayTimeout();
-      }
-    };
-
-    // Listen to user activity events
-    window.addEventListener('mousedown', handleActivity);
-    window.addEventListener('keydown', handleActivity);
-    window.addEventListener('scroll', handleActivity, true);
-    window.addEventListener('touchstart', handleActivity);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    // Initial timeout setup
-    resetAwayTimeout();
-
-    return () => {
-      window.removeEventListener('mousedown', handleActivity);
-      window.removeEventListener('keydown', handleActivity);
-      window.removeEventListener('scroll', handleActivity, true);
-      window.removeEventListener('touchstart', handleActivity);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      if (inactivityTimeoutRef.current) {
-        clearTimeout(inactivityTimeoutRef.current);
-      }
-    };
-  }, [needsAuth, loading, sendPresence]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
