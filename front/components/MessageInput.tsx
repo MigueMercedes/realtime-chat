@@ -26,7 +26,7 @@ const MessageInput: React.FC<Props> = ({ onSendMessage, onTyping }) => {
     
     typingTimeoutRef.current = window.setTimeout(() => {
       onTyping(false);
-    }, 2000);
+    }, 3000);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

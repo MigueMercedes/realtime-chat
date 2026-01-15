@@ -36,11 +36,6 @@ interface BackendMessage {
 }
 
 export function transformMessage(backendMsg: BackendMessage): Message {
-  // Skip deleted messages
-  if (backendMsg.is_deleted) {
-    throw new Error('Message is deleted');
-  }
-
   return {
     id: backendMsg.id,
     conversationId: backendMsg.conversation_id,
@@ -49,6 +44,7 @@ export function transformMessage(backendMsg: BackendMessage): Message {
     timestamp: backendMsg.created_at,
     status: MessageStatus.SENT, // Backend doesn't track delivery status, default to SENT
     isEdited: backendMsg.is_edited,
+    isDeleted: backendMsg.is_deleted,
   };
 }
 

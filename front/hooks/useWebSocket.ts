@@ -4,6 +4,7 @@ import { WSPayload, MessageStatus, UserStatus } from '../types/chat';
 import { API_CONFIG } from '../src/config/api.config';
 import { authService } from '../src/services/auth.service';
 import { transformMessage, transformPresenceStatus } from '../src/utils/dataTransform.util';
+import { chatService } from '../services/chat.service';
 
 const MAX_RECONNECT_ATTEMPTS = 5;
 const INITIAL_RECONNECT_DELAY = 1000; // 1 second
@@ -24,7 +25,8 @@ export const useWebSocket = () => {
     activeConversationId,
     incrementUnread,
     currentUser,
-    setActiveConversation
+    setActiveConversation,
+    messages
   } = useChatStore();
 
   const connect = useCallback(() => {
@@ -51,9 +53,40 @@ export const useWebSocket = () => {
       const socket = new WebSocket(wsUrl);
       socketRef.current = socket;
 
-      socket.onopen = () => {
+      socket.onopen = async () => {
         console.log('WebSocket connected');
         reconnectAttemptsRef.current = 0;
+        
+        // Sync missed messages for all conversations
+        const syncPromises: Promise<void>[] = [];
+        Object.keys(messages).forEach((conversationId) => {
+          const convMessages = messages[conversationId];
+          if (convMessages && convMessages.length > 0) {
+            // Get the most recent message timestamp
+            const lastMessage = convMessages[convMessages.length - 1];
+            const lastTimestamp = new Date(lastMessage.timestamp);
+            
+            // Sync messages after last timestamp
+            syncPromises.push(
+              chatService.getMessages(conversationId, 50, undefined, lastTimestamp)
+                .then((missedMessages) => {
+                  // Add missed messages to store
+                  missedMessages.forEach(msg => {
+                    addMessage(msg, conversationId);
+                    if (msg.senderId !== currentUser?.id && conversationId !== activeConversationId) {
+                      incrementUnread(conversationId);
+                    }
+                  });
+                })
+                .catch((err) => {
+                  console.error(`Failed to sync messages for conversation ${conversationId}:`, err);
+                })
+            );
+          }
+        });
+        
+        // Wait for all syncs to complete
+        await Promise.all(syncPromises);
         
         // Rejoin all previously joined rooms
         joinedRoomsRef.current.forEach((conversationId) => {
@@ -162,6 +195,20 @@ export const useWebSocket = () => {
           }
           break;
 
+        case 'message_edited':
+          if (data.messageId && data.conversationId && data.content) {
+            const { editMessage } = useChatStore.getState();
+            editMessage(data.messageId, data.conversationId, data.content);
+          }
+          break;
+
+        case 'message_deleted':
+          if (data.messageId && data.conversationId) {
+            const { deleteMessage } = useChatStore.getState();
+            deleteMessage(data.messageId, data.conversationId);
+          }
+          break;
+
         case 'presence':
           if (data.userId && data.status) {
             updatePresence(data.userId, transformPresenceStatus(data.status));
@@ -239,7 +286,7 @@ export const useWebSocket = () => {
       joinedRoomsRef.current.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentUser?.id]); // Only depend on user ID, not the whole object
+  }, [currentUser?.id, messages]); // Include messages to track for sync
 
   const sendMessage = useCallback((conversationId: string, content: string) => {
     if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) {

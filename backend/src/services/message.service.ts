@@ -65,10 +65,19 @@ export class MessageService {
       throw new Error('Cannot edit deleted message');
     }
 
+    // Validate 15-minute edit limit
+    const now = new Date();
+    const messageAge = now.getTime() - message.created_at.getTime();
+    const fifteenMinutes = 15 * 60 * 1000; // 15 minutes in milliseconds
+
+    if (messageAge > fifteenMinutes) {
+      throw new Error('Message cannot be edited after 15 minutes');
+    }
+
     return messageRepository.update(messageId, { content });
   }
 
-  async deleteMessage(messageId: string, userId: string): Promise<void> {
+  async deleteMessage(messageId: string, userId: string): Promise<Message> {
     const message = await messageRepository.findById(messageId);
     
     if (!message) {
@@ -80,6 +89,9 @@ export class MessageService {
     }
 
     await messageRepository.softDelete(messageId);
+    
+    // Return the deleted message for broadcasting
+    return { ...message, is_deleted: true };
   }
 
   async markAsRead(conversationId: string, userId: string, messageId?: string): Promise<void> {

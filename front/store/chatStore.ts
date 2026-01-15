@@ -105,7 +105,7 @@ export const useChatStore = create<ChatState>((set) => ({
     return {
       messages: {
         ...state.messages,
-        [conversationId]: msgs.filter(m => m.id !== messageId)
+        [conversationId]: msgs.map(m => m.id === messageId ? { ...m, isDeleted: true, content: '' } : m)
       }
     };
   }),

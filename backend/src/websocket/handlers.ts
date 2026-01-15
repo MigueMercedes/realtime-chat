@@ -2,8 +2,10 @@ import { WebSocket } from 'ws';
 import { connectionManager } from './connectionManager.js';
 import { messageService } from '../services/message.service.js';
 import { typingService } from '../services/typing.service.js';
+import { presenceService } from '../services/presence.service.js';
 import { participantRepository } from '../repositories/participant.repository.js';
 import { messageRepository } from '../repositories/message.repository.js';
+import { conversationRepository } from '../repositories/conversation.repository.js';
 import { logger } from '../utils/logger.util.js';
 import { z } from 'zod';
 import { validate } from '../utils/validation.util.js';
@@ -27,6 +29,10 @@ const typingSchema = z.object({
 const readSchema = z.object({
   conversationId: z.string(),
   messageId: z.string().optional(),
+});
+
+const presenceSchema = z.object({
+  status: z.enum(['online', 'away', 'offline']),
 });
 
 export class WSHandlers {
@@ -203,6 +209,43 @@ export class WSHandlers {
       const err = error as Error;
       logger.error('Error handling read', { error: err.message, userId });
       this.sendError(ws, err.message);
+    }
+  }
+
+  async handlePresence(ws: WebSocket, userId: string, data: unknown): Promise<void> {
+    try {
+      const { status } = validate(presenceSchema, data) as {
+        status: 'online' | 'away' | 'offline';
+      };
+
+      // Update presence in database
+      await presenceService.updatePresence(userId, status);
+
+      // Broadcast presence update to all conversations where this user participates
+      const conversations = await conversationRepository.findByUserId(userId);
+      for (const conv of conversations) {
+        // Get all other participants
+        const otherParticipants = conv.participants
+          .map(p => p.user_id)
+          .filter(id => id !== userId);
+        
+        // Send presence event to each participant
+        for (const participantId of otherParticipants) {
+          connectionManager.sendToUser(participantId, {
+            event: 'presence',
+            data: {
+              userId,
+              status,
+            },
+          });
+        }
+      }
+
+      logger.debug(`User ${userId} updated presence to ${status}`);
+    } catch (error) {
+      const err = error as Error;
+      logger.error('Error handling presence', { error: err.message, userId });
+      // Don't send error for presence, just log
     }
   }
 

@@ -119,13 +119,15 @@ export class ConversationsController {
       const { id } = req.params;
       const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
       const cursor = req.query.cursor as string | undefined;
+      const after = req.query.after ? new Date(req.query.after as string) : undefined;
 
       const messages = await messageService.getMessages(
         {
           conversationId: id,
           limit,
           cursor,
-          before: true,
+          before: !after, // If after is provided, before should be false
+          after,
         },
         userId
       );

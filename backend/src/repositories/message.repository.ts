@@ -7,6 +7,7 @@ export interface MessageFilters {
   limit?: number;
   cursor?: string; // Message ID for pagination
   before?: boolean; // If true, get messages before cursor
+  after?: Date; // Get messages after this timestamp (for sync)
 }
 
 export class MessageRepository {
@@ -35,14 +36,17 @@ export class MessageRepository {
   }
 
   async findByConversationId(filters: MessageFilters): Promise<Message[]> {
-    const { conversationId, limit = 50, cursor, before = true } = filters;
+    const { conversationId, limit = 50, cursor, before = true, after } = filters;
 
     const where: any = {
       conversation_id: conversationId,
       is_deleted: false,
     };
 
-    if (cursor) {
+    // Priority: after timestamp (for sync) > cursor (for pagination)
+    if (after) {
+      where.created_at = { gt: after };
+    } else if (cursor) {
       const cursorMessage = await prisma.message.findUnique({
         where: { id: cursor },
       });

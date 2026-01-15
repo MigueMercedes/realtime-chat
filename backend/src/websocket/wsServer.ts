@@ -91,6 +91,9 @@ export function setupWebSocketServer(server: Server): WebSocketServer {
           case 'read':
             await wsHandlers.handleRead(ws, userId, eventData);
             break;
+          case 'presence':
+            await wsHandlers.handlePresence(ws, userId, eventData);
+            break;
           default:
             logger.warn('Unknown WebSocket event', { event, userId });
         }

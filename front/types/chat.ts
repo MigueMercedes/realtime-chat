@@ -29,6 +29,7 @@ export interface Message {
   timestamp: string;
   status: MessageStatus;
   isEdited?: boolean;
+  isDeleted?: boolean;
 }
 
 export interface Conversation {

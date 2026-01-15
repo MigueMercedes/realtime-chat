@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { messageService } from '../services/message.service.js';
+import { connectionManager } from '../websocket/connectionManager.js';
 import { z } from 'zod';
 import { validate } from '../utils/validation.util.js';
 
@@ -15,10 +16,25 @@ export class MessagesController {
       const data = validate(updateMessageSchema, req.body);
 
       const message = await messageService.updateMessage(id, userId, data.content);
+      
+      // Broadcast message_edited event via WebSocket
+      connectionManager.broadcastToRoom(
+        message.conversation_id,
+        {
+          event: 'message_edited',
+          data: {
+            messageId: message.id,
+            conversationId: message.conversation_id,
+            content: message.content,
+            editedAt: message.updated_at.toISOString(),
+          },
+        }
+      );
+
       res.json(message);
     } catch (error) {
       const err = error as Error;
-      if (err.message.includes('not found') || err.message.includes('Permission denied')) {
+      if (err.message.includes('not found') || err.message.includes('Permission denied') || err.message.includes('cannot be edited')) {
         res.status(404).json({ error: err.message });
       } else {
         res.status(500).json({ error: err.message });
@@ -31,7 +47,20 @@ export class MessagesController {
       const userId = req.userId!;
       const { id } = req.params;
 
-      await messageService.deleteMessage(id, userId);
+      const message = await messageService.deleteMessage(id, userId);
+      
+      // Broadcast message_deleted event via WebSocket
+      connectionManager.broadcastToRoom(
+        message.conversation_id,
+        {
+          event: 'message_deleted',
+          data: {
+            messageId: message.id,
+            conversationId: message.conversation_id,
+          },
+        }
+      );
+
       res.status(204).send();
     } catch (error) {
       const err = error as Error;

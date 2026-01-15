@@ -107,9 +107,8 @@ export const chatService = {
         );
         const backendMessages: BackendMessage[] = await messagesResponse.json();
 
-        // Transform messages and filter deleted
+        // Transform messages (include deleted messages)
         const messages = backendMessages
-          .filter((msg) => !msg.is_deleted)
           .map((msg) => {
             try {
               return transformMessage(msg);
@@ -157,18 +156,20 @@ export const chatService = {
     return { currentUser, conversations, initialMessages, initialPresence };
   },
 
-  async getMessages(conversationId: string, limit: number = 50, cursor?: string): Promise<Message[]> {
+  async getMessages(conversationId: string, limit: number = 50, cursor?: string, after?: Date): Promise<Message[]> {
     const url = new URL(`${API_CONFIG.baseURL}/api/conversations/${conversationId}/messages`);
     url.searchParams.set('limit', limit.toString());
     if (cursor) {
       url.searchParams.set('cursor', cursor);
+    }
+    if (after) {
+      url.searchParams.set('after', after.toISOString());
     }
 
     const response = await fetchWithAuth(url.toString());
     const backendMessages: BackendMessage[] = await response.json();
 
     return backendMessages
-      .filter((msg) => !msg.is_deleted)
       .map((msg) => {
         try {
           return transformMessage(msg);
