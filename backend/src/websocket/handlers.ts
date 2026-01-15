@@ -30,7 +30,7 @@ const readSchema = z.object({
 });
 
 export class WSHandlers {
-  async handleJoin(_ws: WebSocket, userId: string, data: unknown): Promise<void> {
+  async handleJoin(ws: WebSocket, userId: string, data: unknown): Promise<void> {
     try {
       const { conversationId } = validate(joinSchema, data);
 
@@ -62,7 +62,7 @@ export class WSHandlers {
     }
   }
 
-  async handleLeave(_ws: WebSocket, userId: string, data: unknown): Promise<void> {
+  async handleLeave(ws: WebSocket, userId: string, data: unknown): Promise<void> {
     try {
       const { conversationId } = validate(joinSchema, data);
 
@@ -130,7 +130,7 @@ export class WSHandlers {
     }
   }
 
-  async handleTyping(_ws: WebSocket, userId: string, data: unknown): Promise<void> {
+  async handleTyping(ws: WebSocket, userId: string, data: unknown): Promise<void> {
     try {
       const { conversationId, isTyping } = validate(typingSchema, data) as {
         conversationId: string;

@@ -1,6 +1,7 @@
 import { WebSocket } from 'ws';
 import { logger } from '../utils/logger.util.js';
 import { presenceService } from '../services/presence.service.js';
+import { conversationRepository } from '../repositories/conversation.repository.js';
 
 interface ConnectionMetadata {
   userId: string;
@@ -18,7 +19,7 @@ export class ConnectionManager {
   // Map of WebSocket -> ConnectionMetadata
   private connectionMetadata: Map<WebSocket, ConnectionMetadata> = new Map();
 
-  connect(userId: string, ws: WebSocket, device?: string): void {
+  async connect(userId: string, ws: WebSocket, device?: string): Promise<void> {
     // Add to active connections
     if (!this.activeConnections.has(userId)) {
       this.activeConnections.set(userId, new Set());
@@ -32,15 +33,39 @@ export class ConnectionManager {
       connectedAt: new Date(),
     });
 
-    // Update presence
-    presenceService.setOnline(userId, device).catch((error) => {
+    // Update presence in DB
+    await presenceService.setOnline(userId, device).catch((error) => {
       logger.error('Failed to update presence on connect', error);
     });
+
+    // Broadcast presence update to all conversations where this user participates
+    try {
+      const conversations = await conversationRepository.findByUserId(userId);
+      for (const conv of conversations) {
+        // Get all other participants
+        const otherParticipants = conv.participants
+          .map(p => p.user_id)
+          .filter(id => id !== userId);
+        
+        // Send presence event to each participant
+        for (const participantId of otherParticipants) {
+          this.sendToUser(participantId, {
+            event: 'presence',
+            data: {
+              userId,
+              status: 'online',
+            },
+          });
+        }
+      }
+    } catch (error) {
+      logger.error('Failed to broadcast presence on connect', error);
+    }
 
     logger.debug(`User ${userId} connected`, { device, totalConnections: this.activeConnections.get(userId)!.size });
   }
 
-  disconnect(ws: WebSocket): void {
+  async disconnect(ws: WebSocket): Promise<void> {
     const metadata = this.connectionMetadata.get(ws);
     if (!metadata) return;
 
@@ -54,9 +79,33 @@ export class ConnectionManager {
         this.activeConnections.delete(userId);
         
         // Update presence to offline if no more connections
-        presenceService.setOffline(userId).catch((error) => {
+        await presenceService.setOffline(userId).catch((error) => {
           logger.error('Failed to update presence on disconnect', error);
         });
+
+        // Broadcast presence update to all conversations where this user participates
+        try {
+          const conversations = await conversationRepository.findByUserId(userId);
+          for (const conv of conversations) {
+            // Get all other participants
+            const otherParticipants = conv.participants
+              .map(p => p.user_id)
+              .filter(id => id !== userId);
+            
+            // Send presence event to each participant
+            for (const participantId of otherParticipants) {
+              this.sendToUser(participantId, {
+                event: 'presence',
+                data: {
+                  userId,
+                  status: 'offline',
+                },
+              });
+            }
+          }
+        } catch (error) {
+          logger.error('Failed to broadcast presence on disconnect', error);
+        }
       }
     }
 

@@ -8,13 +8,16 @@ import { useWebSocket } from '../hooks/useWebSocket';
 import PresenceIndicator from './PresenceIndicator';
 
 const ChatWindow: React.FC = () => {
-  const { activeConversationId, conversations, messages, presence } = useChatStore();
+  const { activeConversationId, conversations, messages, presence, currentUser } = useChatStore();
   const { sendMessage, sendTyping } = useWebSocket();
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const activeConv = conversations.find(c => c.id === activeConversationId);
   const convMessages = activeConversationId ? messages[activeConversationId] || [] : [];
-  const otherParticipant = activeConv?.participants[0];
+  const isGroup = activeConv?.name !== undefined;
+  const otherParticipant = isGroup 
+    ? null 
+    : activeConv?.participants.find(p => p.id !== currentUser?.id) || activeConv?.participants[0];
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -39,6 +42,7 @@ const ChatWindow: React.FC = () => {
   }
 
   const status = otherParticipant ? (presence[otherParticipant.id] || otherParticipant.status) : 'offline';
+  const participantCount = activeConv?.participants.length || 0;
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#f9fafb]">
@@ -46,15 +50,32 @@ const ChatWindow: React.FC = () => {
       <div className="px-6 py-4 bg-white border-b border-gray-100 flex items-center justify-between shadow-sm z-10">
         <div className="flex items-center">
           <div className="relative">
-            <img src={otherParticipant?.avatar} alt="" className="w-10 h-10 rounded-full object-cover border border-gray-100" />
-            <div className="absolute bottom-0 right-0">
-              <PresenceIndicator status={status as any} size="sm" />
-            </div>
+            {isGroup ? (
+              <div className="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center border border-gray-100">
+                <svg className="w-6 h-6 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                </svg>
+              </div>
+            ) : (
+              <>
+                <img src={otherParticipant?.avatar} alt="" className="w-10 h-10 rounded-full object-cover border border-gray-100" />
+                {otherParticipant && (
+                  <div className="absolute bottom-0 right-0">
+                    <PresenceIndicator status={status as any} size="sm" />
+                  </div>
+                )}
+              </>
+            )}
           </div>
           <div className="ml-4">
-            <h2 className="text-sm font-bold text-gray-800">{activeConv.name || otherParticipant?.name}</h2>
+            <h2 className="text-sm font-bold text-gray-800">
+              {activeConv.name || otherParticipant?.name || 'Unknown'}
+            </h2>
             <p className="text-[10px] text-gray-500 uppercase tracking-wider font-semibold">
-                {status === 'online' ? 'Active now' : status === 'away' ? 'Away' : 'Offline'}
+              {isGroup 
+                ? `${participantCount} ${participantCount === 1 ? 'member' : 'members'}`
+                : status === 'online' ? 'Active now' : status === 'away' ? 'Away' : 'Offline'
+              }
             </p>
           </div>
         </div>

@@ -7,8 +7,10 @@ interface Props {
 }
 
 const TypingIndicator: React.FC<Props> = ({ conversationId }) => {
-  const typingUserIds = useChatStore((state) => Array.from(state.typingUsers[conversationId] || []));
+  const typingUsers = useChatStore((state) => state.typingUsers[conversationId]);
   const conversations = useChatStore((state) => state.conversations);
+  
+  const typingUserIds = typingUsers ? Array.from(typingUsers) : [];
   
   if (typingUserIds.length === 0) return null;
 

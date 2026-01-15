@@ -22,6 +22,7 @@ interface ChatState {
   setTyping: (conversationId: string, userId: string, isTyping: boolean) => void;
   incrementUnread: (conversationId: string) => void;
   clearUnread: (conversationId: string) => void;
+  addConversation: (conversation: Conversation) => void;
 }
 
 export const useChatStore = create<ChatState>((set) => ({
@@ -51,10 +52,32 @@ export const useChatStore = create<ChatState>((set) => ({
     const existingMessages = state.messages[conversationId] || [];
     
     // Check if message already exists (e.g. from optimistic UI)
-    const exists = existingMessages.some(m => m.id === msg.id);
-    const newMessages = exists 
-      ? existingMessages.map(m => m.id === msg.id ? msg : m)
-      : [...existingMessages, msg];
+    const existingIndex = existingMessages.findIndex(m => m.id === msg.id);
+    
+    let newMessages: Message[];
+    if (existingIndex >= 0) {
+      // Replace existing message (e.g., optimistic -> real)
+      newMessages = [...existingMessages];
+      newMessages[existingIndex] = msg;
+    } else {
+      // Check if there's an optimistic message with same content and sender
+      // (to replace temp messages when server responds)
+      const optimisticIndex = existingMessages.findIndex(
+        m => m.id.startsWith('temp_') && 
+             m.content === msg.content && 
+             m.senderId === msg.senderId &&
+             Math.abs(new Date(m.timestamp).getTime() - new Date(msg.timestamp).getTime()) < 5000
+      );
+      
+      if (optimisticIndex >= 0) {
+        // Replace optimistic message
+        newMessages = [...existingMessages];
+        newMessages[optimisticIndex] = msg;
+      } else {
+        // New message, append it
+        newMessages = [...existingMessages, msg];
+      }
+    }
 
     // Update last message in conversation
     const updatedConvs = state.conversations.map(c => 
@@ -97,9 +120,23 @@ export const useChatStore = create<ChatState>((set) => ({
     };
   }),
 
-  updatePresence: (userId, status) => set((state) => ({
-    presence: { ...state.presence, [userId]: status }
-  })),
+  updatePresence: (userId, status) => set((state) => {
+    // Update presence map
+    const newPresence = { ...state.presence, [userId]: status };
+    
+    // Also update presence in conversation participants
+    const updatedConversations = state.conversations.map(conv => ({
+      ...conv,
+      participants: conv.participants.map(p => 
+        p.id === userId ? { ...p, status } : p
+      )
+    }));
+    
+    return {
+      presence: newPresence,
+      conversations: updatedConversations
+    };
+  }),
 
   setTyping: (conversationId, userId, isTyping) => set((state) => {
     const currentSet = new Set(state.typingUsers[conversationId] || []);
@@ -121,4 +158,16 @@ export const useChatStore = create<ChatState>((set) => ({
         c.id === conversationId ? { ...c, unreadCount: 0 } : c
     )
   })),
+
+  addConversation: (conversation) => set((state) => {
+    // Check if conversation already exists
+    const exists = state.conversations.some(c => c.id === conversation.id);
+    if (exists) {
+      return state;
+    }
+    // Add to beginning of list (most recent first)
+    return {
+      conversations: [conversation, ...state.conversations]
+    };
+  }),
 }));

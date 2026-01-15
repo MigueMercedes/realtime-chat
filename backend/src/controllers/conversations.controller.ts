@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { conversationService } from '../services/conversation.service.js';
 import { messageService } from '../services/message.service.js';
+import { presenceService } from '../services/presence.service.js';
 import { z } from 'zod';
 import { validate } from '../utils/validation.util.js';
 
@@ -36,7 +37,25 @@ export class ConversationsController {
     try {
       const userId = req.userId!;
       const conversations = await conversationService.getUserConversations(userId);
-      res.json(conversations);
+      
+      // Get all unique participant IDs from all conversations
+      const allParticipantIds = new Set<string>();
+      conversations.forEach(conv => {
+        conv.participants.forEach(p => allParticipantIds.add(p.user_id));
+      });
+      
+      // Get presence for all participants
+      const presences = await presenceService.getPresencesForUsers(Array.from(allParticipantIds));
+      
+      // Attach presence metadata to response
+      const conversationsWithPresence = conversations.map(conv => ({
+        ...conv,
+        _presence: Object.fromEntries(
+          conv.participants.map(p => [p.user_id, presences.get(p.user_id)?.status || 'offline'])
+        )
+      }));
+      
+      res.json(conversationsWithPresence);
     } catch (error) {
       const err = error as Error;
       res.status(500).json({ error: err.message });

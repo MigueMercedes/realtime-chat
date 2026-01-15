@@ -1,5 +1,6 @@
 import { conversationRepository, ConversationWithParticipants } from '../repositories/conversation.repository.js';
 import { participantRepository } from '../repositories/participant.repository.js';
+import { presenceService } from './presence.service.js';
 
 export class ConversationService {
   async createConversation(data: {
@@ -51,7 +52,20 @@ export class ConversationService {
   }
 
   async getUserConversations(userId: string): Promise<ConversationWithParticipants[]> {
-    return conversationRepository.findByUserId(userId);
+    const conversations = await conversationRepository.findByUserId(userId);
+    
+    // Get all unique participant IDs from all conversations
+    const allParticipantIds = new Set<string>();
+    conversations.forEach(conv => {
+      conv.participants.forEach(p => allParticipantIds.add(p.user_id));
+    });
+    
+    // Get presence for all participants
+    const presences = await presenceService.getPresencesForUsers(Array.from(allParticipantIds));
+    
+    // Attach presence to conversations (we'll add it as metadata, not modify the DB structure)
+    // For now, we'll return conversations as-is and handle presence separately in the controller
+    return conversations;
   }
 
   async addParticipant(conversationId: string, userId: string, addedBy: string): Promise<void> {

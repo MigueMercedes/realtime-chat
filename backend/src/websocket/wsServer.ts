@@ -17,7 +17,9 @@ export function setupWebSocketServer(server: Server): WebSocketServer {
       if (ws.isAlive === false) {
         const metadata = connectionManager.getConnectionMetadata(ws as WebSocket);
         if (metadata) {
-          connectionManager.disconnect(ws as WebSocket);
+          connectionManager.disconnect(ws as WebSocket).catch((error) => {
+            logger.error('Failed to disconnect during heartbeat', { error });
+          });
         }
         return ws.terminate();
       }
@@ -53,7 +55,9 @@ export function setupWebSocketServer(server: Server): WebSocketServer {
 
     // Setup connection
     (ws as WebSocket & { isAlive?: boolean }).isAlive = true;
-    connectionManager.connect(userId, ws, device);
+    connectionManager.connect(userId, ws, device).catch((error) => {
+      logger.error('Failed to setup connection', { error, userId });
+    });
 
     // Handle pong (response to ping)
     ws.on('pong', () => {
@@ -102,14 +106,18 @@ export function setupWebSocketServer(server: Server): WebSocketServer {
 
     // Handle disconnect
     ws.on('close', () => {
-      connectionManager.disconnect(ws);
+      connectionManager.disconnect(ws).catch((error) => {
+        logger.error('Failed to disconnect', { error, userId });
+      });
       logger.debug(`WebSocket connection closed for user ${userId}`);
     });
 
     // Handle errors
     ws.on('error', (error) => {
       logger.error('WebSocket error', { error, userId });
-      connectionManager.disconnect(ws);
+      connectionManager.disconnect(ws).catch((err) => {
+        logger.error('Failed to disconnect on error', { error: err, userId });
+      });
     });
 
     logger.info(`WebSocket connection established for user ${userId}`, { device });

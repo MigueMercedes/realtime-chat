@@ -1,13 +1,21 @@
-
 import { useEffect, useRef, useCallback } from 'react';
 import { useChatStore } from '../store/chatStore';
 import { WSPayload, MessageStatus, UserStatus } from '../types/chat';
+import { API_CONFIG } from '../src/config/api.config';
+import { authService } from '../src/services/auth.service';
+import { transformMessage, transformPresenceStatus } from '../src/utils/dataTransform.util';
 
-const WS_URL = 'wss://mock.nexus-chat.com/ws'; // Conceptual URL
+const MAX_RECONNECT_ATTEMPTS = 5;
+const INITIAL_RECONNECT_DELAY = 1000; // 1 second
+const MAX_RECONNECT_DELAY = 30000; // 30 seconds
 
 export const useWebSocket = () => {
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectTimeoutRef = useRef<number | null>(null);
+  const reconnectAttemptsRef = useRef<number>(0);
+  const isManualCloseRef = useRef<boolean>(false);
+  const joinedRoomsRef = useRef<Set<string>>(new Set());
+  
   const { 
     addMessage, 
     updateMessageStatus, 
@@ -15,34 +23,89 @@ export const useWebSocket = () => {
     setTyping, 
     activeConversationId,
     incrementUnread,
-    currentUser
+    currentUser,
+    setActiveConversation
   } = useChatStore();
 
   const connect = useCallback(() => {
     if (!currentUser) return;
 
-    // Use a mock socket or real one if URL is valid
-    // For this demo, we'll simulate events for testing UI
-    console.log('Connecting to WebSocket...');
-    
-    // In a real app: socketRef.current = new WebSocket(WS_URL);
-    // Since we don't have a backend, we simulate the WS interface
-    const socket = {
-      send: (data: string) => console.log('WS SEND:', JSON.parse(data)),
-      close: () => console.log('WS CLOSED'),
-      readyState: WebSocket.OPEN
-    } as unknown as WebSocket;
+    // Prevent multiple connections
+    if (socketRef.current && socketRef.current.readyState === WebSocket.CONNECTING) {
+      return;
+    }
+    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
+      return;
+    }
 
-    socketRef.current = socket;
+    const token = authService.getToken();
+    if (!token) {
+      console.warn('No token available for WebSocket connection');
+      return;
+    }
 
-    // Simulate heartbeats and incoming events
-    const simulateEvent = (payload: WSPayload) => {
-        handleMessage({ data: JSON.stringify(payload) } as MessageEvent);
-    };
+    try {
+      const wsUrl = `${API_CONFIG.wsURL}?token=${encodeURIComponent(token)}`;
+      console.log('Connecting to WebSocket...', wsUrl.replace(token, '***'));
+      
+      const socket = new WebSocket(wsUrl);
+      socketRef.current = socket;
 
-    // Auto-join current user
-    socket.send(JSON.stringify({ event: 'join', data: { userId: currentUser.id } }));
-  }, [currentUser]);
+      socket.onopen = () => {
+        console.log('WebSocket connected');
+        reconnectAttemptsRef.current = 0;
+        
+        // Rejoin all previously joined rooms
+        joinedRoomsRef.current.forEach((conversationId) => {
+          socket.send(JSON.stringify({
+            event: 'join',
+            data: { conversationId }
+          }));
+        });
+
+        // Join active conversation if any
+        if (activeConversationId) {
+          socket.send(JSON.stringify({
+            event: 'join',
+            data: { conversationId: activeConversationId }
+          }));
+          joinedRoomsRef.current.add(activeConversationId);
+        }
+      };
+
+      socket.onmessage = (event: MessageEvent) => {
+        handleMessage(event);
+      };
+
+      socket.onerror = (error) => {
+        console.error('WebSocket error:', error);
+      };
+
+      socket.onclose = (event) => {
+        console.log('WebSocket closed', event.code, event.reason);
+        socketRef.current = null;
+
+        // Attempt reconnect if not manual close and not exceeded max attempts
+        if (!isManualCloseRef.current && reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
+          const delay = Math.min(
+            INITIAL_RECONNECT_DELAY * Math.pow(2, reconnectAttemptsRef.current),
+            MAX_RECONNECT_DELAY
+          );
+          
+          console.log(`Reconnecting in ${delay}ms (attempt ${reconnectAttemptsRef.current + 1}/${MAX_RECONNECT_ATTEMPTS})`);
+          
+          reconnectTimeoutRef.current = window.setTimeout(() => {
+            reconnectAttemptsRef.current++;
+            connect();
+          }, delay);
+        } else if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+          console.error('Max reconnection attempts reached');
+        }
+      };
+    } catch (error) {
+      console.error('Failed to create WebSocket connection:', error);
+    }
+  }, [currentUser, activeConversationId]);
 
   const handleMessage = useCallback((event: MessageEvent) => {
     try {
@@ -51,74 +114,178 @@ export const useWebSocket = () => {
 
       switch (eventType) {
         case 'message':
-          if (data.conversationId === activeConversationId) {
-            addMessage(data, data.conversationId);
-            // Send read receipt if active
-            socketRef.current?.send(JSON.stringify({ 
-                event: 'read', 
-                data: { messageId: data.id, conversationId: data.conversationId } 
-            }));
-          } else {
-            addMessage(data, data.conversationId);
-            incrementUnread(data.conversationId);
+          // Transform backend message to frontend format
+          try {
+            const message = transformMessage({
+              id: data.id,
+              conversation_id: data.conversationId,
+              sender_id: data.senderId,
+              content: data.content,
+              message_type: data.messageType || 'text',
+              reply_to_id: data.replyToId || null,
+              is_edited: data.isEdited || false,
+              is_deleted: false,
+              created_at: data.timestamp,
+              updated_at: data.timestamp,
+            });
+
+            // Update status to SENT (server confirmed)
+            // If this is our own message (optimistic), replace the temp one
+            const messageWithStatus = { ...message, status: MessageStatus.SENT };
+
+            // The store's addMessage will handle replacing optimistic messages
+            // by checking if message with same ID exists, or by appending new ones
+            if (data.conversationId === activeConversationId) {
+              addMessage(messageWithStatus, data.conversationId);
+              // Send read receipt if active (only for messages from others)
+              if (data.senderId !== currentUser?.id) {
+                socketRef.current?.send(JSON.stringify({ 
+                  event: 'read', 
+                  data: { conversationId: data.conversationId, messageId: data.id } 
+                }));
+              }
+            } else {
+              addMessage(messageWithStatus, data.conversationId);
+              // Only increment unread if message is from someone else
+              if (data.senderId !== currentUser?.id) {
+                incrementUnread(data.conversationId);
+              }
+            }
+          } catch (err) {
+            console.error('Failed to transform message:', err);
           }
           break;
+
         case 'read_receipt':
-          updateMessageStatus(data.messageId, data.conversationId, MessageStatus.READ);
+          if (data.messageId && data.conversationId) {
+            updateMessageStatus(data.messageId, data.conversationId, MessageStatus.READ);
+          }
           break;
+
         case 'presence':
-          updatePresence(data.userId, data.status);
+          if (data.userId && data.status) {
+            updatePresence(data.userId, transformPresenceStatus(data.status));
+          }
           break;
+
         case 'typing':
-          setTyping(data.conversationId, data.userId, data.isTyping);
+          if (data.conversationId && data.userId !== undefined) {
+            setTyping(data.conversationId, data.userId, data.isTyping);
+          }
           break;
+
+        case 'participant_joined':
+          // Could update conversation participants if needed
+          console.log('Participant joined:', data);
+          break;
+
+        case 'participant_left':
+          // Could update conversation participants if needed
+          console.log('Participant left:', data);
+          break;
+
+        case 'error':
+          console.error('WebSocket error from server:', data.message);
+          break;
+
         default:
-          console.warn('Unhandled WS event:', eventType);
+          console.warn('Unhandled WS event:', eventType, data);
       }
     } catch (err) {
       console.error('Failed to parse WS message', err);
     }
   }, [activeConversationId, addMessage, updateMessageStatus, updatePresence, setTyping, incrementUnread]);
 
+  // Join room when active conversation changes
   useEffect(() => {
+    if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) return;
+    if (!activeConversationId) return;
+
+    // Leave previous room if needed (optional, backend handles this)
+    // Join new room
+    if (!joinedRoomsRef.current.has(activeConversationId)) {
+      socketRef.current.send(JSON.stringify({
+        event: 'join',
+        data: { conversationId: activeConversationId }
+      }));
+      joinedRoomsRef.current.add(activeConversationId);
+    }
+  }, [activeConversationId]);
+
+  // Connect on mount and when currentUser changes
+  useEffect(() => {
+    if (!currentUser?.id) return;
+
+    isManualCloseRef.current = false;
+    const userId = currentUser.id;
+    
+    // Only connect if not already connected
+    if (socketRef.current?.readyState === WebSocket.OPEN) {
+      return;
+    }
+
     connect();
+
     return () => {
-      if (socketRef.current) socketRef.current.close();
-      if (reconnectTimeoutRef.current) clearTimeout(reconnectTimeoutRef.current);
+      isManualCloseRef.current = true;
+      if (socketRef.current) {
+        socketRef.current.close();
+        socketRef.current = null;
+      }
+      if (reconnectTimeoutRef.current) {
+        clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
+      }
+      joinedRoomsRef.current.clear();
     };
-  }, [connect]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id]); // Only depend on user ID, not the whole object
 
   const sendMessage = useCallback((conversationId: string, content: string) => {
-    if (!socketRef.current || !currentUser) return;
+    if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) {
+      console.warn('WebSocket not connected');
+      return;
+    }
     
-    const newMessage = {
-        id: `msg_${Date.now()}`,
-        conversationId,
-        senderId: currentUser.id,
-        content,
-        timestamp: new Date().toISOString(),
-        status: MessageStatus.SENDING
+    if (!currentUser) {
+      console.warn('No current user');
+      return;
+    }
+
+    // Optimistic UI - create temporary message
+    // We'll use a pattern that can be matched when server responds
+    const tempId = `temp_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const optimisticMessage = {
+      id: tempId,
+      conversationId,
+      senderId: currentUser.id,
+      content,
+      timestamp: new Date().toISOString(),
+      status: MessageStatus.SENDING
     };
 
-    // Optimistic UI
-    addMessage(newMessage, conversationId);
+    addMessage(optimisticMessage, conversationId);
 
-    // Send to server
+    // Send to server (backend expects: conversationId, content, messageType?, replyToId?)
     socketRef.current.send(JSON.stringify({
-        event: 'message',
-        data: newMessage
+      event: 'message',
+      data: {
+        conversationId,
+        content,
+      }
     }));
 
-    // Mock server ACK
-    setTimeout(() => {
-        updateMessageStatus(newMessage.id, conversationId, MessageStatus.SENT);
-    }, 500);
-  }, [currentUser, addMessage, updateMessageStatus]);
+    // The server will broadcast the actual message via WebSocket
+    // The store's addMessage will replace the optimistic message if IDs match,
+    // or we'll handle it by matching content + sender + timestamp
+  }, [currentUser, addMessage]);
 
   const sendTyping = useCallback((conversationId: string, isTyping: boolean) => {
-    socketRef.current?.send(JSON.stringify({
-        event: 'typing',
-        data: { conversationId, isTyping }
+    if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) return;
+    
+    socketRef.current.send(JSON.stringify({
+      event: 'typing',
+      data: { conversationId, isTyping }
     }));
   }, []);
 

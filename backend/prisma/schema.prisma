@@ -68,3 +68,4 @@ model UserPresence {
 
   @@index([status])
 }
+
