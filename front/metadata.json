@@ -1,5 +1,5 @@
 {
-  "name": "Nexus Chat - Real-Time Communication System",
+  "name": "Chat System - Real-Time Communication System",
   "description": "A high-performance real-time chat application featuring persistent WebSocket connections, optimistic UI updates, presence tracking, and read receipts.",
   "requestFramePermissions": []
 }
