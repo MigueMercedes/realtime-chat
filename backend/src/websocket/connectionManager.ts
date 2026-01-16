@@ -146,6 +146,11 @@ export class ConnectionManager {
     logger.debug(`User ${userId} left room ${conversationId}`);
   }
 
+  isUserInRoom(userId: string, conversationId: string): boolean {
+    const room = this.rooms.get(conversationId);
+    return room ? room.has(userId) : false;
+  }
+
   broadcastToRoom(conversationId: string, payload: { event: string; data: any }, excludeUserId?: string): void {
     const userIds = this.rooms.get(conversationId);
     if (!userIds || userIds.size === 0) return;

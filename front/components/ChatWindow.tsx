@@ -2,20 +2,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../store/chatStore';
 import MessageBubble from './MessageBubble';
-import MessageInput from './MessageInput';
+import MessageInput, { MessageInputRef } from './MessageInput';
 import TypingIndicator from './TypingIndicator';
 import { useWebSocket } from '../hooks/useWebSocket';
 import PresenceIndicator from './PresenceIndicator';
 import { formatLastSeen } from '../src/utils/date.util';
 import ConversationDetails from './ConversationDetails';
 import LoadMoreMessagesButton from './LoadMoreMessagesButton';
+import Avatar from './Avatar';
+import { MessageStatus } from '../types/chat';
 
 const ChatWindow: React.FC = () => {
   const { activeConversationId, conversations, messages, presence, currentUser } = useChatStore();
-  const { sendMessage, sendTyping, sendPresence } = useWebSocket();
-  const [showPresenceMenu, setShowPresenceMenu] = useState(false);
+  const { sendMessage, sendTyping, sendPresence, sendRead } = useWebSocket();
   const [showConversationDetails, setShowConversationDetails] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const messageInputRef = useRef<MessageInputRef>(null);
   const inactivityTimeoutRef = useRef<number | null>(null);
   const AWAY_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes of inactivity
 
@@ -31,6 +33,55 @@ const ChatWindow: React.FC = () => {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [convMessages, activeConversationId]);
+
+  // Focus input when conversation changes
+  useEffect(() => {
+    if (activeConversationId) {
+      // Small delay to ensure MessageInput is rendered
+      const timer = setTimeout(() => {
+        messageInputRef.current?.focus();
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [activeConversationId]);
+
+  // Mark all unread messages as read when opening conversation
+  useEffect(() => {
+    if (!activeConversationId || !currentUser?.id) return;
+
+    const convMessages = messages[activeConversationId] || [];
+    if (convMessages.length === 0) return;
+
+    // Use a ref to track if we've already marked this conversation as read
+    // to avoid multiple calls when messages change
+    const markAsReadTimeout = setTimeout(() => {
+      // Mark entire conversation as read by sending read event with the last message
+      // This updates last_read_at to current time, marking all messages as read
+      // This ensures that on refresh, these messages won't be counted as unread
+      const lastMessage = convMessages[convMessages.length - 1];
+      
+      // Send read event with last message to mark entire conversation as read
+      // This updates last_read_at in the database to the current time
+      sendRead(activeConversationId, lastMessage.id);
+      
+      // Also send read receipts for individual unread messages from others for read receipts
+      const unreadMessages = convMessages.filter(
+        (msg) => msg.senderId !== currentUser.id && msg.status !== MessageStatus.READ
+      );
+      
+      // Send individual read receipts for unread messages (for showing read receipts to senders)
+      // Use a small delay to batch these calls
+      unreadMessages.forEach((msg, index) => {
+        if (msg.id !== lastMessage.id) {
+          setTimeout(() => {
+            sendRead(activeConversationId, msg.id);
+          }, index * 50); // Stagger the calls slightly
+        }
+      });
+    }, 500); // Small delay to ensure conversation is fully loaded
+
+    return () => clearTimeout(markAsReadTimeout);
+  }, [activeConversationId, currentUser?.id, sendRead]);
 
   // Auto-away detection based on user activity
   useEffect(() => {
@@ -129,7 +180,12 @@ const ChatWindow: React.FC = () => {
               </div>
             ) : (
               <>
-                <img src={otherParticipant?.avatar} alt="" className="w-10 h-10 rounded-full object-cover border border-gray-100" />
+                <Avatar 
+                  name={otherParticipant?.name || 'Unknown'} 
+                  avatar={otherParticipant?.avatar} 
+                  size="md"
+                  className="border border-gray-100"
+                />
                 {otherParticipant && (
                   <div className="absolute bottom-0 right-0">
                     <PresenceIndicator status={status as any} size="sm" />
@@ -157,8 +213,6 @@ const ChatWindow: React.FC = () => {
           </div>
         </div>
         <div className="flex items-center space-x-3 text-gray-400">
-            <button className="hover:text-indigo-600 transition-colors p-2 rounded-full hover:bg-indigo-50"><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg></button>
-            <button className="hover:text-indigo-600 transition-colors p-2 rounded-full hover:bg-indigo-50"><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg></button>
             <button 
               onClick={() => setShowConversationDetails(true)}
               className="hover:text-indigo-600 transition-colors p-2 rounded-full hover:bg-indigo-50"
@@ -168,48 +222,6 @@ const ChatWindow: React.FC = () => {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </button>
-            <div className="relative">
-              <button 
-                onClick={() => setShowPresenceMenu(!showPresenceMenu)}
-                className="hover:text-indigo-600 transition-colors p-2 rounded-full hover:bg-indigo-50"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" /></svg>
-              </button>
-              {showPresenceMenu && (
-                <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-50">
-                  <button
-                    onClick={() => {
-                      sendPresence('online');
-                      setShowPresenceMenu(false);
-                    }}
-                    className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                  >
-                    <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                    <span>Online</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      sendPresence('away');
-                      setShowPresenceMenu(false);
-                    }}
-                    className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                  >
-                    <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
-                    <span>Away</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      sendPresence('offline');
-                      setShowPresenceMenu(false);
-                    }}
-                    className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 flex items-center space-x-2"
-                  >
-                    <div className="w-2 h-2 bg-gray-400 rounded-full"></div>
-                    <span>Offline</span>
-                  </button>
-                </div>
-              )}
-            </div>
         </div>
       </div>
 
@@ -236,6 +248,7 @@ const ChatWindow: React.FC = () => {
 
       {/* Input */}
       <MessageInput 
+        ref={messageInputRef}
         onSendMessage={(content, replyToId) => sendMessage(activeConv.id, content, replyToId)}
         onTyping={(isTyping) => sendTyping(activeConv.id, isTyping)}
       />

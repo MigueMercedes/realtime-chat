@@ -110,23 +110,43 @@ export class WSHandlers {
         replyToId: messageData.replyToId,
       });
 
-      // Broadcast to all participants in room
+      // Get conversation to find all participants
+      const conversation = await conversationRepository.findById(messageData.conversationId);
+      
+      const messagePayload = {
+        event: 'message',
+        data: {
+          id: message.id,
+          conversationId: message.conversation_id,
+          senderId: message.sender_id,
+          content: message.content,
+          messageType: message.message_type,
+          replyToId: message.reply_to_id,
+          timestamp: message.created_at.toISOString(),
+          isEdited: message.is_edited,
+        },
+      };
+
+      // Broadcast to all participants in room (for real-time updates)
       connectionManager.broadcastToRoom(
         messageData.conversationId,
-        {
-          event: 'message',
-          data: {
-            id: message.id,
-            conversationId: message.conversation_id,
-            senderId: message.sender_id,
-            content: message.content,
-            messageType: message.message_type,
-            replyToId: message.reply_to_id,
-            timestamp: message.created_at.toISOString(),
-            isEdited: message.is_edited,
-          },
-        }
+        messagePayload,
+        userId // Exclude sender
       );
+
+      // Also send to all participants who are not in the room (offline or not joined)
+      if (conversation) {
+        const participantIds = conversation.participants.map(p => p.user_id);
+        for (const participantId of participantIds) {
+          if (participantId !== userId) {
+            // Check if user is in room, if not, send directly
+            const isInRoom = connectionManager.isUserInRoom(participantId, messageData.conversationId);
+            if (!isInRoom) {
+              connectionManager.sendToUser(participantId, messagePayload);
+            }
+          }
+        }
+      }
 
       logger.debug(`Message created by ${userId} in conversation ${messageData.conversationId}`);
     } catch (error) {

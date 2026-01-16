@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useChatStore } from '../store/chatStore';
 import { chatService } from '../services/chat.service';
 
@@ -10,10 +10,25 @@ const LoadMoreMessagesButton: React.FC<Props> = ({ conversationId }) => {
   const { messages, prependMessages } = useChatStore();
   const [loading, setLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
+  const LIMIT = 50;
 
   if (!conversationId) return null;
 
   const convMessages = messages[conversationId] || [];
+
+  // Initialize hasMore based on initial message count
+  useEffect(() => {
+    if (convMessages.length === 0) {
+      setHasMore(false);
+    } else if (convMessages.length < LIMIT) {
+      // If we have fewer messages than the limit, there are no more messages
+      setHasMore(false);
+    } else {
+      // If we have exactly the limit, there might be more messages
+      setHasMore(true);
+    }
+  }, [conversationId, convMessages.length]);
+
   if (convMessages.length === 0 || !hasMore) return null;
 
   const handleLoadMore = async () => {
@@ -26,11 +41,14 @@ const LoadMoreMessagesButton: React.FC<Props> = ({ conversationId }) => {
       const cursor = oldestMessage.id;
 
       // Load messages before this cursor
-      const olderMessages = await chatService.getMessages(conversationId, 50, cursor);
+      const olderMessages = await chatService.getMessages(conversationId, LIMIT, cursor);
 
-      if (olderMessages.length === 0) {
+      if (olderMessages.length === 0 || olderMessages.length < LIMIT) {
+        // No more messages available if we got fewer than the limit
         setHasMore(false);
-      } else {
+      }
+      
+      if (olderMessages.length > 0) {
         prependMessages(conversationId, olderMessages);
       }
     } catch (error) {

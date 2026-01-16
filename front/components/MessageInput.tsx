@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { Message } from '../types/chat';
 
 interface Props {
@@ -7,11 +7,21 @@ interface Props {
   onTyping: (isTyping: boolean) => void;
 }
 
-const MessageInput: React.FC<Props> = ({ onSendMessage, onTyping }) => {
+export interface MessageInputRef {
+  focus: () => void;
+}
+
+const MessageInput = forwardRef<MessageInputRef, Props>(({ onSendMessage, onTyping }, ref) => {
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const typingTimeoutRef = useRef<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useImperativeHandle(ref, () => ({
+    focus: () => {
+      textareaRef.current?.focus();
+    },
+  }));
 
   // Listen for reply events from MessageBubble
   useEffect(() => {
@@ -123,6 +133,8 @@ const MessageInput: React.FC<Props> = ({ onSendMessage, onTyping }) => {
       </div>
     </div>
   );
-};
+});
+
+MessageInput.displayName = 'MessageInput';
 
 export default MessageInput;

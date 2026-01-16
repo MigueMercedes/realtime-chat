@@ -26,6 +26,9 @@ interface ChatState {
   addConversation: (conversation: Conversation) => void;
   prependMessages: (conversationId: string, newMessages: Message[]) => void;
   addReadReceipt: (messageId: string, userId: string) => void;
+  removeParticipantFromConversation: (conversationId: string, userId: string) => void;
+  updateConversationName: (conversationId: string, name: string) => void;
+  removeConversation: (conversationId: string) => void;
 }
 
 export const useChatStore = create<ChatState>((set) => ({
@@ -44,6 +47,7 @@ export const useChatStore = create<ChatState>((set) => ({
   setActiveConversation: (id) => set((state) => {
     if (id) {
         // Clear unread when entering a conversation
+        // The actual unread count will be updated when last_read_at is updated
         const updatedConvs = state.conversations.map(c => 
             c.id === id ? { ...c, unreadCount: 0 } : c
         );
@@ -199,6 +203,44 @@ export const useChatStore = create<ChatState>((set) => ({
         ...state.readReceipts,
         [messageId]: newReceipts
       }
+    };
+  }),
+
+  removeParticipantFromConversation: (conversationId, userId) => set((state) => {
+    const updatedConversations = state.conversations.map(conv => {
+      if (conv.id === conversationId) {
+        return {
+          ...conv,
+          participants: conv.participants.filter(p => p.id !== userId)
+        };
+      }
+      return conv;
+    });
+    return { conversations: updatedConversations };
+  }),
+
+  updateConversationName: (conversationId, name) => set((state) => {
+    const updatedConversations = state.conversations.map(conv => {
+      if (conv.id === conversationId) {
+        return { ...conv, name };
+      }
+      return conv;
+    });
+    return { conversations: updatedConversations };
+  }),
+
+  removeConversation: (conversationId) => set((state) => {
+    const updatedConversations = state.conversations.filter(c => c.id !== conversationId);
+    const updatedMessages = { ...state.messages };
+    delete updatedMessages[conversationId];
+    
+    // If the deleted conversation was active, clear active conversation
+    const newActiveConversationId = state.activeConversationId === conversationId ? null : state.activeConversationId;
+    
+    return {
+      conversations: updatedConversations,
+      messages: updatedMessages,
+      activeConversationId: newActiveConversationId
     };
   }),
 }));

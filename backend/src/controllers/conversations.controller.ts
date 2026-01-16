@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { conversationService } from '../services/conversation.service.js';
 import { messageService } from '../services/message.service.js';
 import { presenceService } from '../services/presence.service.js';
+import { connectionManager } from '../websocket/connectionManager.js';
 import { z } from 'zod';
 import { validate } from '../utils/validation.util.js';
 
@@ -15,6 +16,10 @@ const addParticipantSchema = z.object({
   userId: z.string(),
 });
 
+const updateConversationSchema = z.object({
+  name: z.string().min(1).optional(),
+});
+
 export class ConversationsController {
   async create(req: Request, res: Response): Promise<void> {
     try {
@@ -25,6 +30,33 @@ export class ConversationsController {
         ...data,
         created_by: userId,
       });
+
+      // Notify all participants (except creator) about the new conversation
+      const participantIds = conversation.participants.map(p => p.user_id);
+      for (const participantId of participantIds) {
+        if (participantId !== userId) {
+          connectionManager.sendToUser(participantId, {
+            event: 'conversation_created',
+            data: {
+              id: conversation.id,
+              type: conversation.type,
+              name: conversation.name,
+              created_by: conversation.created_by,
+              created_at: conversation.created_at.toISOString(),
+              updated_at: conversation.updated_at.toISOString(),
+              participants: conversation.participants.map(p => ({
+                id: p.id,
+                conversation_id: p.conversation_id,
+                user_id: p.user_id,
+                role: p.role,
+                joined_at: p.joined_at.toISOString(),
+                last_read_at: p.last_read_at?.toISOString() || null,
+                is_muted: p.is_muted,
+              })),
+            },
+          });
+        }
+      }
 
       res.status(201).json(conversation);
     } catch (error) {
@@ -91,6 +123,61 @@ export class ConversationsController {
       const data = validate(addParticipantSchema, req.body);
 
       await conversationService.addParticipant(id, data.userId, userId);
+      
+      // Get the updated conversation to notify the new participant
+      const conversation = await conversationService.getConversation(id, userId);
+      
+      // Notify the newly added participant about the conversation
+      connectionManager.sendToUser(data.userId, {
+        event: 'conversation_created',
+        data: {
+          id: conversation.id,
+          type: conversation.type,
+          name: conversation.name,
+          created_by: conversation.created_by,
+          created_at: conversation.created_at.toISOString(),
+          updated_at: conversation.updated_at.toISOString(),
+          participants: conversation.participants.map(p => ({
+            id: p.id,
+            conversation_id: p.conversation_id,
+            user_id: p.user_id,
+            role: p.role,
+            joined_at: p.joined_at.toISOString(),
+            last_read_at: p.last_read_at?.toISOString() || null,
+            is_muted: p.is_muted,
+          })),
+        },
+      });
+      
+      // Notify existing participants about the new participant joining
+      const existingParticipantIds = conversation.participants
+        .map(p => p.user_id)
+        .filter(pid => pid !== data.userId && pid !== userId);
+      
+      for (const participantId of existingParticipantIds) {
+        connectionManager.sendToUser(participantId, {
+          event: 'participant_added',
+          data: {
+            conversationId: id,
+            userId: data.userId,
+            conversation: {
+              id: conversation.id,
+              type: conversation.type,
+              name: conversation.name,
+              participants: conversation.participants.map(p => ({
+                id: p.id,
+                conversation_id: p.conversation_id,
+                user_id: p.user_id,
+                role: p.role,
+                joined_at: p.joined_at.toISOString(),
+                last_read_at: p.last_read_at?.toISOString() || null,
+                is_muted: p.is_muted,
+              })),
+            },
+          },
+        });
+      }
+      
       res.status(204).send();
     } catch (error) {
       const err = error as Error;
@@ -107,12 +194,106 @@ export class ConversationsController {
       const userId = req.userId!;
       const { id, userId: targetUserId } = req.params;
 
+      // Get conversation before removing to notify participants
+      const conversation = await conversationService.getConversation(id, userId);
+      const allParticipantIds = conversation.participants.map(p => p.user_id);
+
       await conversationService.removeParticipant(id, targetUserId, userId);
+
+      // Notify the removed participant
+      connectionManager.sendToUser(targetUserId, {
+        event: 'participant_removed',
+        data: {
+          conversationId: id,
+          userId: targetUserId,
+        },
+      });
+
+      // Notify remaining participants
+      const remainingParticipantIds = allParticipantIds.filter(pid => pid !== targetUserId);
+      for (const participantId of remainingParticipantIds) {
+        connectionManager.sendToUser(participantId, {
+          event: 'participant_removed',
+          data: {
+            conversationId: id,
+            userId: targetUserId,
+          },
+        });
+      }
+
       res.status(204).send();
     } catch (error) {
       const err = error as Error;
       if (err.message.includes('Permission denied') || err.message.includes('not a participant')) {
         res.status(400).json({ error: err.message });
+      } else {
+        res.status(500).json({ error: err.message });
+      }
+    }
+  }
+
+  async update(req: Request, res: Response): Promise<void> {
+    try {
+      const userId = req.userId!;
+      const { id } = req.params;
+      const data = validate(updateConversationSchema, req.body);
+
+      await conversationService.updateConversation(id, userId, data);
+
+      // Get updated conversation to notify participants
+      const conversation = await conversationService.getConversation(id, userId);
+
+      // Notify all participants about the update
+      const participantIds = conversation.participants.map(p => p.user_id);
+      for (const participantId of participantIds) {
+        connectionManager.sendToUser(participantId, {
+          event: 'conversation_updated',
+          data: {
+            id: conversation.id,
+            type: conversation.type,
+            name: conversation.name,
+            updated_at: conversation.updated_at.toISOString(),
+          },
+        });
+      }
+
+      res.status(200).json(conversation);
+    } catch (error) {
+      const err = error as Error;
+      if (err.message.includes('Permission denied') || err.message.includes('not found')) {
+        res.status(404).json({ error: err.message });
+      } else {
+        res.status(500).json({ error: err.message });
+      }
+    }
+  }
+
+  async delete(req: Request, res: Response): Promise<void> {
+    try {
+      const userId = req.userId!;
+      const { id } = req.params;
+
+      // Get conversation before deleting to notify participants
+      const conversation = await conversationService.getConversation(id, userId);
+      const participantIds = conversation.participants.map(p => p.user_id);
+
+      await conversationService.deleteConversation(id, userId);
+
+      // Notify all participants that the conversation was deleted
+      for (const participantId of participantIds) {
+        connectionManager.sendToUser(participantId, {
+          event: 'conversation_deleted',
+          data: {
+            conversationId: id,
+          },
+        });
+      }
+
+      res.status(204).send();
+    } catch (error) {
+      const err = error as Error;
+      if (err.message.includes('Permission denied') || err.message.includes('not found')) {
+        res.status(404).json({ error: err.message });
       } else {
         res.status(500).json({ error: err.message });
       }

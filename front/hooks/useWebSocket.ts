@@ -3,7 +3,7 @@ import { useChatStore } from '../store/chatStore';
 import { WSPayload, MessageStatus, UserStatus } from '../types/chat';
 import { API_CONFIG } from '../src/config/api.config';
 import { authService } from '../src/services/auth.service';
-import { transformMessage, transformPresenceStatus } from '../src/utils/dataTransform.util';
+import { transformMessage, transformPresenceStatus, transformConversation } from '../src/utils/dataTransform.util';
 import { chatService } from '../services/chat.service';
 
 const MAX_RECONNECT_ATTEMPTS = 5;
@@ -27,7 +27,8 @@ export const useWebSocket = () => {
     currentUser,
     setActiveConversation,
     messages,
-    addReadReceipt
+    addReadReceipt,
+    addConversation
   } = useChatStore();
 
   const connect = useCallback(() => {
@@ -248,6 +249,64 @@ export const useWebSocket = () => {
           console.log('Participant left:', data);
           break;
 
+        case 'participant_added':
+          // Update conversation with new participant
+          try {
+            const { conversation } = data;
+            const updatedConversation = transformConversation(conversation);
+            const { setConversations, conversations } = useChatStore.getState();
+            const updatedConvs = conversations.map(c => 
+              c.id === conversation.id ? updatedConversation : c
+            );
+            setConversations(updatedConvs);
+          } catch (err) {
+            console.error('Failed to update conversation with new participant:', err);
+          }
+          break;
+
+        case 'participant_removed':
+          // Remove participant from conversation
+          try {
+            const { conversationId, userId } = data;
+            const { removeParticipantFromConversation } = useChatStore.getState();
+            removeParticipantFromConversation(conversationId, userId);
+          } catch (err) {
+            console.error('Failed to remove participant from conversation:', err);
+          }
+          break;
+
+        case 'conversation_created':
+          // Transform backend conversation to frontend format
+          try {
+            const conversation = transformConversation(data);
+            addConversation(conversation);
+          } catch (err) {
+            console.error('Failed to transform conversation:', err);
+          }
+          break;
+
+        case 'conversation_updated':
+          // Update conversation name
+          try {
+            const { id, name } = data;
+            const { updateConversationName } = useChatStore.getState();
+            updateConversationName(id, name);
+          } catch (err) {
+            console.error('Failed to update conversation:', err);
+          }
+          break;
+
+        case 'conversation_deleted':
+          // Remove conversation from store
+          try {
+            const { conversationId } = data;
+            const { removeConversation } = useChatStore.getState();
+            removeConversation(conversationId);
+          } catch (err) {
+            console.error('Failed to remove conversation:', err);
+          }
+          break;
+
         case 'error':
           console.error('WebSocket error from server:', data.message);
           break;
@@ -258,7 +317,7 @@ export const useWebSocket = () => {
     } catch (err) {
       console.error('Failed to parse WS message', err);
     }
-  }, [activeConversationId, addMessage, updateMessageStatus, updatePresence, setTyping, incrementUnread]);
+  }, [activeConversationId, addMessage, updateMessageStatus, updatePresence, setTyping, incrementUnread, addConversation]);
 
   // Join room when active conversation changes
   useEffect(() => {
@@ -362,5 +421,17 @@ export const useWebSocket = () => {
     }));
   }, []);
 
-  return { sendMessage, sendTyping, sendPresence };
+  const sendRead = useCallback((conversationId: string, messageId: string) => {
+    if (!socketRef.current || socketRef.current.readyState !== WebSocket.OPEN) return;
+    
+    socketRef.current.send(JSON.stringify({
+      event: 'read',
+      data: { 
+        conversationId, 
+        messageId: messageId || undefined 
+      }
+    }));
+  }, []);
+
+  return { sendMessage, sendTyping, sendPresence, sendRead };
 };

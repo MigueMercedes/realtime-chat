@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { useChatStore } from '../store/chatStore';
 import PresenceIndicator from './PresenceIndicator';
 import CreateConversationModal from './CreateConversationModal';
+import Avatar from './Avatar';
 
 const ConversationList: React.FC = () => {
   const { conversations, activeConversationId, setActiveConversation, presence, currentUser } = useChatStore();
@@ -48,7 +49,12 @@ const ConversationList: React.FC = () => {
                   </div>
                 ) : (
                   <>
-                    <img src={otherParticipant?.avatar} alt={otherParticipant?.name} className="w-12 h-12 rounded-full object-cover border-2 border-white shadow-sm" />
+                    <Avatar 
+                      name={otherParticipant?.name || 'Unknown'} 
+                      avatar={otherParticipant?.avatar} 
+                      size="lg"
+                      className="border-2 border-white shadow-sm"
+                    />
                     {otherParticipant && (
                       <div className="absolute bottom-0 right-0">
                         <PresenceIndicator status={status} size="sm" />

@@ -82,8 +82,8 @@ export const chatService = {
     // Get current user (simplified for test)
     const currentUser: User = {
       id: userId,
-      name: `User ${userId.slice(0, 8)}`,
-      avatar: `https://i.pravatar.cc/150?u=${userId}`,
+      name: userId.slice(0, 8),
+      avatar: null,
       status: UserStatus.ONLINE,
     };
 
@@ -124,9 +124,16 @@ export const chatService = {
         const lastMessage = messages.length > 0 ? messages[messages.length - 1] : undefined;
 
         // Calculate unread count (messages after last_read_at)
+        // Messages with timestamp greater than last_read_at are unread
         let unreadCount = 0;
         if (lastReadAt && messages.length > 0) {
-          unreadCount = messages.filter((msg) => new Date(msg.timestamp) > lastReadAt).length;
+          // Count messages that were created after last_read_at
+          // Use >= to include messages at the exact same time (edge case)
+          unreadCount = messages.filter((msg) => {
+            const msgTime = new Date(msg.timestamp).getTime();
+            const readTime = lastReadAt.getTime();
+            return msgTime > readTime;
+          }).length;
         } else if (!lastReadAt && messages.length > 0) {
           // If never read, all messages are unread
           unreadCount = messages.length;
@@ -221,6 +228,19 @@ export const chatService = {
 
   async removeParticipant(conversationId: string, userId: string): Promise<void> {
     await fetchWithAuth(`${API_CONFIG.baseURL}/api/conversations/${conversationId}/participants/${userId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  async updateConversation(conversationId: string, name: string): Promise<void> {
+    await fetchWithAuth(`${API_CONFIG.baseURL}/api/conversations/${conversationId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  async deleteConversation(conversationId: string): Promise<void> {
+    await fetchWithAuth(`${API_CONFIG.baseURL}/api/conversations/${conversationId}`, {
       method: 'DELETE',
     });
   },

@@ -13,25 +13,34 @@ export class ConversationService {
     if (data.participantIds.length < 2) {
       throw new Error('Conversation must have at least 2 participants');
     }
-
+  
     if (data.type === 'direct' && data.participantIds.length !== 2) {
       throw new Error('Direct conversation must have exactly 2 participants');
     }
-
+  
     if (data.type === 'group' && !data.name) {
       throw new Error('Group conversation must have a name');
     }
-
+  
     // Ensure creator is in participants
     if (!data.participantIds.includes(data.created_by)) {
       data.participantIds.push(data.created_by);
     }
-
+  
+    // Validate that all participants exist (check if they have presence records)
+    const uniqueParticipantIds = [...new Set(data.participantIds)]; // Remove duplicates
+    for (const participantId of uniqueParticipantIds) {
+      const userPresence = await presenceService.getPresence(participantId);
+      if (!userPresence) {
+        throw new Error(`User ${participantId} does not exist`);
+      }
+    }
+  
     return conversationRepository.create({
       type: data.type,
       name: data.name,
       created_by: data.created_by,
-      participantIds: data.participantIds,
+      participantIds: uniqueParticipantIds,
     });
   }
 
@@ -68,25 +77,32 @@ export class ConversationService {
     return conversations;
   }
 
-  async addParticipant(conversationId: string, userId: string, addedBy: string): Promise<void> {
-    // Check if adder is participant
-    const isParticipant = await participantRepository.isParticipant(conversationId, addedBy);
-    if (!isParticipant) {
-      throw new Error('Permission denied: not a participant');
-    }
-
-    // Check if user is already participant
-    const exists = await participantRepository.isParticipant(conversationId, userId);
-    if (exists) {
-      throw new Error('User is already a participant');
-    }
-
-    await participantRepository.create({
-      conversation_id: conversationId,
-      user_id: userId,
-      role: 'member',
-    });
+ 
+async addParticipant(conversationId: string, userId: string, addedBy: string): Promise<void> {
+  // Check if adder is participant
+  const isParticipant = await participantRepository.isParticipant(conversationId, addedBy);
+  if (!isParticipant) {
+    throw new Error('Permission denied: not a participant');
   }
+
+  // Validate that the user exists (check if they have presence record)
+  const userPresence = await presenceService.getPresence(userId);
+  if (!userPresence) {
+    throw new Error('User does not exist');
+  }
+
+  // Check if user is already participant
+  const exists = await participantRepository.isParticipant(conversationId, userId);
+  if (exists) {
+    throw new Error('User is already a participant');
+  }
+
+  await participantRepository.create({
+    conversation_id: conversationId,
+    user_id: userId,
+    role: 'member',
+  });
+}
 
   async removeParticipant(conversationId: string, userId: string, removedBy: string): Promise<void> {
     // Check permissions (owner/admin can remove, or user can remove themselves)
@@ -120,6 +136,26 @@ export class ConversationService {
     }
 
     await conversationRepository.update(conversationId, data);
+  }
+
+  async deleteConversation(conversationId: string, userId: string): Promise<void> {
+    const conversation = await conversationRepository.findById(conversationId);
+    
+    if (!conversation) {
+      throw new Error('Conversation not found');
+    }
+
+    // Only owner can delete conversation
+    const participant = await participantRepository.findByUserIdAndConversationId(userId, conversationId);
+    if (!participant) {
+      throw new Error('Permission denied: not a participant');
+    }
+
+    if (participant.role !== 'owner') {
+      throw new Error('Permission denied: only owner can delete conversation');
+    }
+
+    await conversationRepository.delete(conversationId);
   }
 }
 

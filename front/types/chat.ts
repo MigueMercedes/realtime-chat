@@ -19,6 +19,7 @@ export interface User {
   avatar: string;
   status: UserStatus;
   lastSeen?: string;
+  role?: string; // 'owner' | 'admin' | 'member'
 }
 
 export interface Message {
@@ -53,6 +54,11 @@ export type ChatEvent =
   | 'presence' 
   | 'participant_joined' 
   | 'participant_left'
+  | 'participant_added'
+  | 'participant_removed'
+  | 'conversation_created'
+  | 'conversation_updated'
+  | 'conversation_deleted'
   | 'error';
 
 export interface WSPayload {

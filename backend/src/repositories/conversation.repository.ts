@@ -19,9 +19,9 @@ export class ConversationRepository {
         name: data.name,
         created_by: data.created_by,
         participants: {
-          create: data.participantIds.map((userId, index) => ({
+          create: data.participantIds.map((userId) => ({
             user_id: userId,
-            role: index === 0 && userId === data.created_by ? 'owner' : 'member',
+            role: userId === data.created_by ? 'owner' : 'member',
           })),
         },
       },

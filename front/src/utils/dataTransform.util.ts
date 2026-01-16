@@ -69,10 +69,11 @@ export function transformParticipant(backendPart: BackendParticipant, presenceDa
   
   return {
     id: backendPart.user_id,
-    name: `User ${backendPart.user_id.slice(0, 8)}`, // Temporary name
-    avatar: `https://i.pravatar.cc/150?u=${backendPart.user_id}`,
+    name: backendPart.user_id.slice(0, 8), // Temporary name
+    avatar: null,
     status,
     lastSeen,
+    role: backendPart.role, // Include role from backend
   };
 }
 

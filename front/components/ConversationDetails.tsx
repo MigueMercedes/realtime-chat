@@ -4,6 +4,7 @@ import { chatService } from '../services/chat.service';
 import { Conversation, User } from '../types/chat';
 import PresenceIndicator from './PresenceIndicator';
 import AddParticipantModal from './AddParticipantModal';
+import Avatar from './Avatar';
 
 interface Props {
   conversationId: string;
@@ -16,6 +17,9 @@ const ConversationDetails: React.FC<Props> = ({ conversationId, onClose }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showAddParticipant, setShowAddParticipant] = useState(false);
+  const [isEditingName, setIsEditingName] = useState(false);
+  const [editedName, setEditedName] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
     const loadConversation = async () => {
@@ -68,6 +72,58 @@ const ConversationDetails: React.FC<Props> = ({ conversationId, onClose }) => {
     setConversations(updatedConvs);
   };
 
+  const handleEditName = () => {
+    if (conversation) {
+      setEditedName(conversation.name || '');
+      setIsEditingName(true);
+    }
+  };
+
+  const handleSaveName = async () => {
+    if (!editedName.trim()) {
+      alert('Group name cannot be empty');
+      return;
+    }
+
+    try {
+      await chatService.updateConversation(conversationId, editedName.trim());
+      setIsEditingName(false);
+      // Reload conversation to get updated data
+      const conv = await chatService.getConversationById(conversationId);
+      setConversation(conv);
+      
+      // Update in conversations list
+      const updatedConvs = conversations.map(c => 
+        c.id === conversationId ? conv : c
+      );
+      setConversations(updatedConvs);
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to update group name';
+      alert(errorMessage);
+    }
+  };
+
+  const handleCancelEditName = () => {
+    setIsEditingName(false);
+    setEditedName('');
+  };
+
+  const handleDeleteGroup = async () => {
+    if (!window.confirm('Are you sure you want to delete this group? This action cannot be undone.')) {
+      return;
+    }
+
+    setIsDeleting(true);
+    try {
+      await chatService.deleteConversation(conversationId);
+      onClose(); // Close the modal
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to delete group';
+      alert(errorMessage);
+      setIsDeleting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
@@ -112,9 +168,37 @@ const ConversationDetails: React.FC<Props> = ({ conversationId, onClose }) => {
         <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full mx-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
           <div className="p-6">
             <div className="flex items-center justify-between mb-6">
-              <h2 className="text-2xl font-bold text-gray-800">
-                {isGroup ? conversation.name : 'Conversation Details'}
-              </h2>
+              {isEditingName ? (
+                <div className="flex-1 flex items-center space-x-2">
+                  <input
+                    type="text"
+                    value={editedName}
+                    onChange={(e) => setEditedName(e.target.value)}
+                    className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleSaveName();
+                      if (e.key === 'Escape') handleCancelEditName();
+                    }}
+                  />
+                  <button
+                    onClick={handleSaveName}
+                    className="px-3 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
+                  >
+                    Save
+                  </button>
+                  <button
+                    onClick={handleCancelEditName}
+                    className="px-3 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <h2 className="text-2xl font-bold text-gray-800">
+                  {isGroup ? conversation.name : 'Conversation Details'}
+                </h2>
+              )}
               <button
                 onClick={onClose}
                 className="text-gray-400 hover:text-gray-600 transition-colors"
@@ -126,6 +210,19 @@ const ConversationDetails: React.FC<Props> = ({ conversationId, onClose }) => {
             </div>
 
             <div className="space-y-6">
+              {isGroup && currentUserParticipant?.role === 'owner' && !isEditingName && (
+                <div className="flex items-center space-x-2">
+                  <button
+                    onClick={handleEditName}
+                    className="px-4 py-2 text-sm text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition-colors flex items-center space-x-2"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                    <span>Edit Group Name</span>
+                  </button>
+                </div>
+              )}
               <div>
                 <h3 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wider">
                   Participants ({conversation.participants.length})
@@ -138,10 +235,10 @@ const ConversationDetails: React.FC<Props> = ({ conversationId, onClose }) => {
                     >
                       <div className="flex items-center space-x-3">
                         <div className="relative">
-                          <img
-                            src={participant.avatar}
-                            alt={participant.name}
-                            className="w-10 h-10 rounded-full object-cover"
+                          <Avatar
+                            name={participant.name}
+                            avatar={participant.avatar}
+                            size="md"
                           />
                           <div className="absolute bottom-0 right-0">
                             <PresenceIndicator status={participant.status} size="sm" />
@@ -176,7 +273,7 @@ const ConversationDetails: React.FC<Props> = ({ conversationId, onClose }) => {
               </div>
 
               {isGroup && canManageParticipants && (
-                <div>
+                <div className="space-y-3">
                   <button
                     onClick={() => setShowAddParticipant(true)}
                     className="w-full px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors flex items-center justify-center space-x-2"
@@ -185,6 +282,30 @@ const ConversationDetails: React.FC<Props> = ({ conversationId, onClose }) => {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
                     </svg>
                     <span>Add Participant</span>
+                  </button>
+                </div>
+              )}
+
+              {isGroup && currentUserParticipant?.role === 'owner' && (
+                <div className="pt-4 border-t border-gray-200">
+                  <button
+                    onClick={handleDeleteGroup}
+                    disabled={isDeleting}
+                    className="w-full px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors flex items-center justify-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isDeleting ? (
+                      <>
+                        <div className="animate-spin rounded-full h-4 w-4 border-t-2 border-b-2 border-white"></div>
+                        <span>Deleting...</span>
+                      </>
+                    ) : (
+                      <>
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                        <span>Delete Group</span>
+                      </>
+                    )}
                   </button>
                 </div>
               )}

@@ -5,6 +5,7 @@ import { useChatStore } from '../store/chatStore';
 import MessageContextMenu from './MessageContextMenu';
 import EditMessageModal from './EditMessageModal';
 import { chatService } from '../services/chat.service';
+import Avatar from './Avatar';
 
 interface Props {
   message: Message;
@@ -128,11 +129,12 @@ const MessageBubble: React.FC<Props> = ({ message, onReply }) => {
             {isMe && readByUsers.length > 0 && (
               <div className="flex items-center space-x-1 ml-2" title={`Read by ${readByUsers.map(u => u.name).join(', ')}`}>
                 {readByUsers.slice(0, 3).map(user => (
-                  <img
+                  <Avatar
                     key={user.id}
-                    src={user.avatar}
-                    alt={user.name}
-                    className="w-4 h-4 rounded-full border border-white"
+                    name={user.name}
+                    avatar={user.avatar}
+                    size="sm"
+                    className="border border-white"
                   />
                 ))}
                 {readByUsers.length > 3 && (
