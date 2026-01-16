@@ -13,9 +13,10 @@ export class MessagesController {
     try {
       const userId = req.userId!;
       const { id } = req.params;
+      const messageId = Array.isArray(id) ? id[0] : id;
       const data = validate(updateMessageSchema, req.body);
 
-      const message = await messageService.updateMessage(id, userId, data.content);
+      const message = await messageService.updateMessage(messageId, userId, data.content);
       
       // Broadcast message_edited event via WebSocket
       connectionManager.broadcastToRoom(
@@ -46,8 +47,9 @@ export class MessagesController {
     try {
       const userId = req.userId!;
       const { id } = req.params;
+      const messageId = Array.isArray(id) ? id[0] : id;
 
-      const message = await messageService.deleteMessage(id, userId);
+      const message = await messageService.deleteMessage(messageId, userId);
       
       // Broadcast message_deleted event via WebSocket
       connectionManager.broadcastToRoom(

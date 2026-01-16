@@ -104,7 +104,8 @@ export class ConversationsController {
     try {
       const userId = req.userId!;
       const { id } = req.params;
-      const conversation = await conversationService.getConversation(id, userId);
+      const conversationId = Array.isArray(id) ? id[0] : id;
+      const conversation = await conversationService.getConversation(conversationId, userId);
       res.json(conversation);
     } catch (error) {
       const err = error as Error;
@@ -120,12 +121,13 @@ export class ConversationsController {
     try {
       const userId = req.userId!;
       const { id } = req.params;
+      const conversationId = Array.isArray(id) ? id[0] : id;
       const data = validate(addParticipantSchema, req.body);
 
-      await conversationService.addParticipant(id, data.userId, userId);
+      await conversationService.addParticipant(conversationId, data.userId, userId);
       
       // Get the updated conversation to notify the new participant
-      const conversation = await conversationService.getConversation(id, userId);
+      const conversation = await conversationService.getConversation(conversationId, userId);
       
       // Notify the newly added participant about the conversation
       connectionManager.sendToUser(data.userId, {
@@ -158,7 +160,7 @@ export class ConversationsController {
         connectionManager.sendToUser(participantId, {
           event: 'participant_added',
           data: {
-            conversationId: id,
+            conversationId: conversationId,
             userId: data.userId,
             conversation: {
               id: conversation.id,
@@ -193,30 +195,32 @@ export class ConversationsController {
     try {
       const userId = req.userId!;
       const { id, userId: targetUserId } = req.params;
+      const conversationId = Array.isArray(id) ? id[0] : id;
+      const targetUserIdStr = Array.isArray(targetUserId) ? targetUserId[0] : targetUserId;
 
       // Get conversation before removing to notify participants
-      const conversation = await conversationService.getConversation(id, userId);
+      const conversation = await conversationService.getConversation(conversationId, userId);
       const allParticipantIds = conversation.participants.map(p => p.user_id);
 
-      await conversationService.removeParticipant(id, targetUserId, userId);
+      await conversationService.removeParticipant(conversationId, targetUserIdStr, userId);
 
       // Notify the removed participant
-      connectionManager.sendToUser(targetUserId, {
+      connectionManager.sendToUser(targetUserIdStr, {
         event: 'participant_removed',
         data: {
-          conversationId: id,
-          userId: targetUserId,
+          conversationId: conversationId,
+          userId: targetUserIdStr,
         },
       });
 
       // Notify remaining participants
-      const remainingParticipantIds = allParticipantIds.filter(pid => pid !== targetUserId);
+      const remainingParticipantIds = allParticipantIds.filter(pid => pid !== targetUserIdStr);
       for (const participantId of remainingParticipantIds) {
         connectionManager.sendToUser(participantId, {
           event: 'participant_removed',
           data: {
-            conversationId: id,
-            userId: targetUserId,
+            conversationId: conversationId,
+            userId: targetUserIdStr,
           },
         });
       }
@@ -236,12 +240,13 @@ export class ConversationsController {
     try {
       const userId = req.userId!;
       const { id } = req.params;
+      const conversationId = Array.isArray(id) ? id[0] : id;
       const data = validate(updateConversationSchema, req.body);
 
-      await conversationService.updateConversation(id, userId, data);
+      await conversationService.updateConversation(conversationId, userId, data);
 
       // Get updated conversation to notify participants
-      const conversation = await conversationService.getConversation(id, userId);
+      const conversation = await conversationService.getConversation(conversationId, userId);
 
       // Notify all participants about the update
       const participantIds = conversation.participants.map(p => p.user_id);
@@ -272,19 +277,20 @@ export class ConversationsController {
     try {
       const userId = req.userId!;
       const { id } = req.params;
+      const conversationId = Array.isArray(id) ? id[0] : id;
 
       // Get conversation before deleting to notify participants
-      const conversation = await conversationService.getConversation(id, userId);
+      const conversation = await conversationService.getConversation(conversationId, userId);
       const participantIds = conversation.participants.map(p => p.user_id);
 
-      await conversationService.deleteConversation(id, userId);
+      await conversationService.deleteConversation(conversationId, userId);
 
       // Notify all participants that the conversation was deleted
       for (const participantId of participantIds) {
         connectionManager.sendToUser(participantId, {
           event: 'conversation_deleted',
           data: {
-            conversationId: id,
+            conversationId: conversationId,
           },
         });
       }
@@ -304,13 +310,14 @@ export class ConversationsController {
     try {
       const userId = req.userId!;
       const { id } = req.params;
+      const conversationId = Array.isArray(id) ? id[0] : id;
       const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
       const cursor = req.query.cursor as string | undefined;
       const after = req.query.after ? new Date(req.query.after as string) : undefined;
 
       const messages = await messageService.getMessages(
         {
-          conversationId: id,
+          conversationId: conversationId,
           limit,
           cursor,
           before: !after, // If after is provided, before should be false

@@ -128,11 +128,15 @@ export class WSHandlers {
       };
 
       // Broadcast to all participants in room (for real-time updates)
+      // Exclude sender from broadcast, but send directly to sender to replace optimistic message
       connectionManager.broadcastToRoom(
         messageData.conversationId,
         messagePayload,
-        userId // Exclude sender
+        userId // Exclude sender from broadcast
       );
+
+      // Send message to sender to replace optimistic message
+      connectionManager.sendToUser(userId, messagePayload);
 
       // Also send to all participants who are not in the room (offline or not joined)
       if (conversation) {
@@ -156,7 +160,7 @@ export class WSHandlers {
     }
   }
 
-  async handleTyping(ws: WebSocket, userId: string, data: unknown): Promise<void> {
+  async handleTyping(_ws: WebSocket, userId: string, data: unknown): Promise<void> {
     try {
       const { conversationId, isTyping } = validate(typingSchema, data) as {
         conversationId: string;
@@ -232,7 +236,7 @@ export class WSHandlers {
     }
   }
 
-  async handlePresence(ws: WebSocket, userId: string, data: unknown): Promise<void> {
+  async handlePresence(_ws: WebSocket, userId: string, data: unknown): Promise<void> {
     try {
       const { status } = validate(presenceSchema, data) as {
         status: 'online' | 'away' | 'offline';

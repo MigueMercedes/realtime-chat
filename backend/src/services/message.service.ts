@@ -2,7 +2,6 @@ import { messageRepository, MessageFilters } from '../repositories/message.repos
 import { participantRepository } from '../repositories/participant.repository.js';
 import { conversationRepository } from '../repositories/conversation.repository.js';
 import { Message } from '@prisma/client';
-import { logger } from '../utils/logger.util.js';
 
 export class MessageService {
   async createMessage(data: {
@@ -94,7 +93,7 @@ export class MessageService {
     return { ...message, is_deleted: true };
   }
 
-  async markAsRead(conversationId: string, userId: string, messageId?: string): Promise<void> {
+  async markAsRead(conversationId: string, userId: string, _messageId?: string): Promise<void> {
     const isParticipant = await participantRepository.isParticipant(conversationId, userId);
     if (!isParticipant) {
       throw new Error('Permission denied: not a participant');

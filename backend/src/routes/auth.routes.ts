@@ -1,7 +1,7 @@
-import { Router } from 'express';
+import { Router, type Router as ExpressRouter } from 'express';
 import { generateToken } from '../utils/jwt.util.js';
 
-const router = Router();
+const router: ExpressRouter = Router();
 
 // Simple demo login endpoint
 // In production, this would validate credentials

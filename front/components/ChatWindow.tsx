@@ -13,12 +13,13 @@ import Avatar from './Avatar';
 import { MessageStatus } from '../types/chat';
 
 const ChatWindow: React.FC = () => {
-  const { activeConversationId, conversations, messages, presence, currentUser } = useChatStore();
+  const { activeConversationId, conversations, messages, presence, currentUser, recalculateUnreadCount } = useChatStore();
   const { sendMessage, sendTyping, sendPresence, sendRead } = useWebSocket();
   const [showConversationDetails, setShowConversationDetails] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const messageInputRef = useRef<MessageInputRef>(null);
   const inactivityTimeoutRef = useRef<number | null>(null);
+  const lastReadMessageIdRef = useRef<string | null>(null);
   const AWAY_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes of inactivity
 
   const activeConv = conversations.find(c => c.id === activeConversationId);
@@ -28,11 +29,29 @@ const ChatWindow: React.FC = () => {
     ? null 
     : activeConv?.participants.find(p => p.id !== currentUser?.id) || activeConv?.participants[0];
 
+  // Scroll to bottom when conversation changes
+  useEffect(() => {
+    if (activeConversationId && scrollRef.current) {
+      // Use requestAnimationFrame to ensure DOM is rendered
+      requestAnimationFrame(() => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        }
+      });
+    }
+  }, [activeConversationId]);
+
+  // Scroll to bottom when messages change
   useEffect(() => {
     if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      // Use requestAnimationFrame to ensure DOM is rendered
+      requestAnimationFrame(() => {
+        if (scrollRef.current) {
+          scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+        }
+      });
     }
-  }, [convMessages, activeConversationId]);
+  }, [convMessages]);
 
   // Focus input when conversation changes
   useEffect(() => {
@@ -52,36 +71,79 @@ const ChatWindow: React.FC = () => {
     const convMessages = messages[activeConversationId] || [];
     if (convMessages.length === 0) return;
 
-    // Use a ref to track if we've already marked this conversation as read
-    // to avoid multiple calls when messages change
+    // Mark entire conversation as read by sending read event with the last message
+    // This updates last_read_at to current time, marking all messages as read
+    // This ensures that on refresh, these messages won't be counted as unread
+    const lastMessage = convMessages[convMessages.length - 1];
+    
+    // Small delay to ensure conversation is fully loaded
     const markAsReadTimeout = setTimeout(() => {
-      // Mark entire conversation as read by sending read event with the last message
-      // This updates last_read_at to current time, marking all messages as read
-      // This ensures that on refresh, these messages won't be counted as unread
-      const lastMessage = convMessages[convMessages.length - 1];
-      
       // Send read event with last message to mark entire conversation as read
       // This updates last_read_at in the database to the current time
       sendRead(activeConversationId, lastMessage.id);
-      
-      // Also send read receipts for individual unread messages from others for read receipts
-      const unreadMessages = convMessages.filter(
-        (msg) => msg.senderId !== currentUser.id && msg.status !== MessageStatus.READ
-      );
-      
-      // Send individual read receipts for unread messages (for showing read receipts to senders)
-      // Use a small delay to batch these calls
-      unreadMessages.forEach((msg, index) => {
-        if (msg.id !== lastMessage.id) {
-          setTimeout(() => {
-            sendRead(activeConversationId, msg.id);
-          }, index * 50); // Stagger the calls slightly
-        }
-      });
-    }, 500); // Small delay to ensure conversation is fully loaded
+      // Clear unread count (should be 0 since we just marked everything as read)
+      const { clearUnread } = useChatStore.getState();
+      clearUnread(activeConversationId);
+    }, 300);
 
     return () => clearTimeout(markAsReadTimeout);
-  }, [activeConversationId, currentUser?.id, sendRead]);
+  }, [activeConversationId, currentUser?.id, sendRead, recalculateUnreadCount]);
+
+  // Mark new messages as read when they arrive in active conversation
+  useEffect(() => {
+    if (!activeConversationId || !currentUser?.id) return;
+
+    const convMessages = messages[activeConversationId] || [];
+    if (convMessages.length === 0) return;
+
+    // Get the last message
+    const lastMessage = convMessages[convMessages.length - 1];
+    
+    // Check if this is a new message we haven't marked as read yet
+    if (lastMessage && 
+        lastMessage.senderId !== currentUser.id && 
+        lastMessage.id !== lastReadMessageIdRef.current) {
+      
+      // Update ref to track this message
+      lastReadMessageIdRef.current = lastMessage.id;
+      
+      // Small delay to ensure message is fully processed
+      const markAsReadTimeout = setTimeout(() => {
+        sendRead(activeConversationId, lastMessage.id);
+        // Clear unread count (should be 0 since conversation is active)
+        const { clearUnread } = useChatStore.getState();
+        clearUnread(activeConversationId);
+      }, 200);
+
+      return () => clearTimeout(markAsReadTimeout);
+    }
+  }, [convMessages, activeConversationId, currentUser?.id, sendRead, recalculateUnreadCount]);
+
+  // Reset last read message ref when conversation changes
+  useEffect(() => {
+    lastReadMessageIdRef.current = null;
+  }, [activeConversationId]);
+
+  // Mark new messages as read when they arrive in active conversation
+  useEffect(() => {
+    if (!activeConversationId || !currentUser?.id) return;
+
+    const convMessages = messages[activeConversationId] || [];
+    if (convMessages.length === 0) return;
+
+    // Get the last message
+    const lastMessage = convMessages[convMessages.length - 1];
+    
+    // If the last message is from someone else and conversation is active, mark it as read
+    if (lastMessage && lastMessage.senderId !== currentUser.id) {
+      // Small delay to ensure message is fully processed
+      const markAsReadTimeout = setTimeout(() => {
+        sendRead(activeConversationId, lastMessage.id);
+      }, 100);
+
+      return () => clearTimeout(markAsReadTimeout);
+    }
+  }, [convMessages.length, activeConversationId, currentUser?.id, sendRead, messages]);
 
   // Auto-away detection based on user activity
   useEffect(() => {

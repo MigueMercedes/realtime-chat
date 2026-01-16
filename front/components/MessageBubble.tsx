@@ -30,8 +30,14 @@ const MessageBubble: React.FC<Props> = ({ message, onReply }) => {
     })
     .filter((user): user is NonNullable<typeof user> => user !== undefined && user.id !== currentUser?.id);
 
+  // Determine if message is read (has read receipts)
+  // For our own messages, check if any other participant has read it
+  const isRead = isMe && readByUsers.length > 0;
+  // Use message status, but if it's our message and has read receipts, show as READ
+  const effectiveStatus = (isMe && isRead) ? MessageStatus.READ : message.status;
+
   const getStatusIcon = () => {
-    switch (message.status) {
+    switch (effectiveStatus) {
       case MessageStatus.SENDING: return <span className="text-[10px] opacity-50 italic">Sending...</span>;
       case MessageStatus.SENT: return <span>✓</span>;
       case MessageStatus.DELIVERED: return <span>✓✓</span>;

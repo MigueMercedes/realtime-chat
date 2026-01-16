@@ -15,6 +15,7 @@ export const useWebSocket = () => {
   const reconnectTimeoutRef = useRef<number | null>(null);
   const reconnectAttemptsRef = useRef<number>(0);
   const isManualCloseRef = useRef<boolean>(false);
+  const processedMessagesRef = useRef<Set<string>>(new Set()); // Track processed message IDs to prevent duplicates
   const joinedRoomsRef = useRef<Set<string>>(new Set());
   
   const { 
@@ -24,6 +25,7 @@ export const useWebSocket = () => {
     setTyping, 
     activeConversationId,
     incrementUnread,
+    recalculateUnreadCount,
     currentUser,
     setActiveConversation,
     messages,
@@ -153,6 +155,12 @@ export const useWebSocket = () => {
 
       switch (eventType) {
         case 'message':
+          // Prevent processing the same message twice
+          if (processedMessagesRef.current.has(data.id)) {
+            // Message already processed, skip
+            break;
+          }
+          
           // Transform backend message to frontend format
           try {
             const message = transformMessage({
@@ -172,24 +180,36 @@ export const useWebSocket = () => {
             // If this is our own message (optimistic), replace the temp one
             const messageWithStatus = { ...message, status: MessageStatus.SENT };
 
-            // The store's addMessage will handle replacing optimistic messages
-            // by checking if message with same ID exists, or by appending new ones
-            if (data.conversationId === activeConversationId) {
-              addMessage(messageWithStatus, data.conversationId);
-              // Send read receipt if active (only for messages from others)
-              if (data.senderId !== currentUser?.id) {
+            // Force immediate update for our own messages to replace optimistic ones
+            const isOwnMessage = data.senderId === currentUser?.id;
+            
+            // Mark message as processed
+            processedMessagesRef.current.add(data.id);
+            
+            // Always add the message (store will handle replacing optimistic ones)
+            addMessage(messageWithStatus, data.conversationId);
+            
+            // IMPORTANT: Never increment unread count for own messages
+            // Only handle read receipts and unread counts for messages from others
+            if (!isOwnMessage) {
+              if (data.conversationId === activeConversationId) {
+                // Conversation is active, mark as read immediately
+                // Send read event to update last_read_at in database
+                // This marks the conversation as read and sends read receipt to sender
                 socketRef.current?.send(JSON.stringify({ 
                   event: 'read', 
                   data: { conversationId: data.conversationId, messageId: data.id } 
                 }));
-              }
-            } else {
-              addMessage(messageWithStatus, data.conversationId);
-              // Only increment unread if message is from someone else
-              if (data.senderId !== currentUser?.id) {
+                // Clear unread count since conversation is active
+                const { clearUnread } = useChatStore.getState();
+                clearUnread(data.conversationId);
+              } else {
+                // Conversation is not active, increment unread count
+                // This will be recalculated correctly when the conversation is opened
                 incrementUnread(data.conversationId);
               }
             }
+            // If isOwnMessage is true, do nothing - don't increment unread count
           } catch (err) {
             console.error('Failed to transform message:', err);
           }
@@ -197,8 +217,17 @@ export const useWebSocket = () => {
 
         case 'read_receipt':
           if (data.messageId && data.conversationId && data.userId) {
-            updateMessageStatus(data.messageId, data.conversationId, MessageStatus.READ);
             addReadReceipt(data.messageId, data.userId);
+            
+            // Update message status to READ if it's our own message
+            const { messages, currentUser: storeCurrentUser } = useChatStore.getState();
+            const convMessages = messages[data.conversationId] || [];
+            const message = convMessages.find(m => m.id === data.messageId);
+            
+            // Only update status to READ if it's our own message and not already READ
+            if (message && message.senderId === storeCurrentUser?.id && message.status !== MessageStatus.READ) {
+              updateMessageStatus(data.messageId, data.conversationId, MessageStatus.READ);
+            }
           }
           break;
 
@@ -340,6 +369,7 @@ export const useWebSocket = () => {
     if (!currentUser?.id) return;
 
     isManualCloseRef.current = false;
+    processedMessagesRef.current.clear(); // Clear processed messages on reconnect
     
     // Only connect if not already connected
     if (socketRef.current?.readyState === WebSocket.OPEN) {
@@ -398,9 +428,17 @@ export const useWebSocket = () => {
       }
     }));
 
-    // The server will broadcast the actual message via WebSocket
-    // The store's addMessage will replace the optimistic message if IDs match,
-    // or we'll handle it by matching content + sender + timestamp
+    // Fallback: If server doesn't respond within 5 seconds, update status to SENT
+    // This handles cases where the WebSocket message might be missed
+    setTimeout(() => {
+      const { messages, updateMessageStatus } = useChatStore.getState();
+      const convMessages = messages[conversationId] || [];
+      const stillSending = convMessages.find(m => m.id === tempId && m.status === MessageStatus.SENDING);
+      if (stillSending) {
+        // Update to SENT as fallback (message was likely sent but we didn't get the confirmation)
+        updateMessageStatus(tempId, conversationId, MessageStatus.SENT);
+      }
+    }, 5000);
   }, [currentUser, addMessage]);
 
   const sendTyping = useCallback((conversationId: string, isTyping: boolean) => {
@@ -431,7 +469,14 @@ export const useWebSocket = () => {
         messageId: messageId || undefined 
       }
     }));
-  }, []);
+
+    // If conversation is active, clear unread count (should be 0)
+    // The actual recalculation will happen when we refresh or get updated data
+    if (conversationId === activeConversationId) {
+      const { clearUnread } = useChatStore.getState();
+      clearUnread(conversationId);
+    }
+  }, [activeConversationId]);
 
   return { sendMessage, sendTyping, sendPresence, sendRead };
 };

@@ -9,12 +9,15 @@ interface LogEntry {
 
 class Logger {
   private formatMessage(level: LogLevel, message: string, data?: unknown): LogEntry {
-    return {
+    const entry: LogEntry = {
       level,
       message,
       timestamp: new Date().toISOString(),
-      ...(data && { data }),
     };
+    if (data) {
+      entry.data = data;
+    }
+    return entry;
   }
 
   info(message: string, data?: unknown): void {

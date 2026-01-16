@@ -22,7 +22,7 @@ const App: React.FC = () => {
           return;
         }
 
-        const { currentUser, conversations, initialMessages, initialPresence } = await chatService.getInitialData();
+        const { currentUser, conversations, initialMessages, initialPresence, initialReadReceipts } = await chatService.getInitialData();
         setCurrentUser(currentUser);
         setConversations(conversations);
         
@@ -37,6 +37,10 @@ const App: React.FC = () => {
         Object.entries(initialPresence).forEach(([userId, status]) => {
           updatePresence(userId, status);
         });
+
+        // Initialize read receipts
+        const { initializeReadReceipts } = useChatStore.getState();
+        initializeReadReceipts(initialReadReceipts);
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : 'Failed to initialize app';
         console.error('Failed to initialize app', err);
@@ -135,7 +139,7 @@ const App: React.FC = () => {
     return (
       <div className="h-screen w-screen flex flex-col items-center justify-center bg-gray-50">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-indigo-600 mb-4"></div>
-        <p className="text-gray-500 font-medium">Connecting to Nexus...</p>
+        <p className="text-gray-500 font-medium">Connecting...</p>
       </div>
     );
   }

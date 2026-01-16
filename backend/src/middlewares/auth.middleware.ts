@@ -32,7 +32,7 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction):
 }
 
 // Optional auth middleware for endpoints that work with or without auth
-export function optionalAuthMiddleware(req: Request, res: Response, next: NextFunction): void {
+export function optionalAuthMiddleware(req: Request, _res: Response, next: NextFunction): void {
   try {
     const token = extractTokenFromHeader(req.headers.authorization) || 
                   (req.query.token as string) || 

@@ -1,4 +1,3 @@
-import { logger } from '../utils/logger.util.js';
 
 interface TypingState {
   conversationId: string;
@@ -51,7 +50,7 @@ class TypingService {
 
   getTypingUsers(conversationId: string): string[] {
     const users: string[] = [];
-    for (const [key, state] of this.typingStates.entries()) {
+    for (const [_key, state] of this.typingStates.entries()) {
       if (state.conversationId === conversationId) {
         users.push(state.userId);
       }

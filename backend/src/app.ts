@@ -1,9 +1,9 @@
-import express from 'express';
+import express, { Express } from 'express';
 import cors from 'cors';
 import { errorMiddleware } from './middlewares/error.middleware.js';
 import routes from './routes/index.js';
 
-const app = express();
+const app: Express = express();
 
 // CORS configuration
 app.use(cors({

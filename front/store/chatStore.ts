@@ -23,9 +23,11 @@ interface ChatState {
   setTyping: (conversationId: string, userId: string, isTyping: boolean) => void;
   incrementUnread: (conversationId: string) => void;
   clearUnread: (conversationId: string) => void;
+  recalculateUnreadCount: (conversationId: string, lastReadAt: Date | null) => void;
   addConversation: (conversation: Conversation) => void;
   prependMessages: (conversationId: string, newMessages: Message[]) => void;
   addReadReceipt: (messageId: string, userId: string) => void;
+  initializeReadReceipts: (readReceipts: Record<string, Set<string>>) => void;
   removeParticipantFromConversation: (conversationId: string, userId: string) => void;
   updateConversationName: (conversationId: string, name: string) => void;
   removeConversation: (conversationId: string) => void;
@@ -46,12 +48,9 @@ export const useChatStore = create<ChatState>((set) => ({
   
   setActiveConversation: (id) => set((state) => {
     if (id) {
-        // Clear unread when entering a conversation
-        // The actual unread count will be updated when last_read_at is updated
-        const updatedConvs = state.conversations.map(c => 
-            c.id === id ? { ...c, unreadCount: 0 } : c
-        );
-        return { activeConversationId: id, conversations: updatedConvs };
+        // Don't clear unread count here - let it be recalculated based on actual messages
+        // The unread count will be updated when messages are marked as read
+        return { activeConversationId: id };
     }
     return { activeConversationId: id };
   }),
@@ -68,19 +67,43 @@ export const useChatStore = create<ChatState>((set) => ({
       newMessages = [...existingMessages];
       newMessages[existingIndex] = msg;
     } else {
-      // Check if there's an optimistic message with same content and sender
-      // (to replace temp messages when server responds)
-      const optimisticIndex = existingMessages.findIndex(
-        m => m.id.startsWith('temp_') && 
-             m.content === msg.content && 
-             m.senderId === msg.senderId &&
-             Math.abs(new Date(m.timestamp).getTime() - new Date(msg.timestamp).getTime()) < 5000
-      );
-      
-      if (optimisticIndex >= 0) {
-        // Replace optimistic message
-        newMessages = [...existingMessages];
-        newMessages[optimisticIndex] = msg;
+      // For messages from server (status SENT), try to replace optimistic messages
+      if (msg.status === MessageStatus.SENT) {
+        // First, try exact content match
+        let optimisticIndex = existingMessages.findIndex(
+          m => m.id.startsWith('temp_') && 
+               m.senderId === msg.senderId &&
+               m.content.trim() === msg.content.trim() &&
+               Math.abs(new Date(m.timestamp).getTime() - new Date(msg.timestamp).getTime()) < 15000
+        );
+        
+        // If no exact match, find the most recent optimistic message from same sender
+        // that is still in SENDING state (within 15 seconds)
+        if (optimisticIndex === -1) {
+          const optimisticMessages = existingMessages
+            .map((m, idx) => ({ m, idx }))
+            .filter(({ m }) => 
+              m.id.startsWith('temp_') && 
+              m.senderId === msg.senderId &&
+              m.status === MessageStatus.SENDING &&
+              Math.abs(new Date(m.timestamp).getTime() - new Date(msg.timestamp).getTime()) < 15000
+            )
+            .sort((a, b) => new Date(b.m.timestamp).getTime() - new Date(a.m.timestamp).getTime());
+          
+          if (optimisticMessages.length > 0) {
+            // Replace the most recent optimistic message
+            optimisticIndex = optimisticMessages[0].idx;
+          }
+        }
+        
+        if (optimisticIndex >= 0) {
+          // Replace optimistic message
+          newMessages = [...existingMessages];
+          newMessages[optimisticIndex] = msg;
+        } else {
+          // New message, append it
+          newMessages = [...existingMessages, msg];
+        }
       } else {
         // New message, append it
         newMessages = [...existingMessages, msg];
@@ -167,6 +190,33 @@ export const useChatStore = create<ChatState>((set) => ({
     )
   })),
 
+  recalculateUnreadCount: (conversationId, lastReadAt) => set((state) => {
+    const convMessages = state.messages[conversationId] || [];
+    let unreadCount = 0;
+
+    if (lastReadAt && convMessages.length > 0) {
+      // Count messages that were created after last_read_at
+      // Only count messages from others (not our own)
+      const currentUserId = state.currentUser?.id;
+      unreadCount = convMessages.filter((msg) => {
+        if (msg.senderId === currentUserId) return false; // Don't count our own messages
+        const msgTime = new Date(msg.timestamp).getTime();
+        const readTime = lastReadAt.getTime();
+        return msgTime > readTime;
+      }).length;
+    } else if (!lastReadAt && convMessages.length > 0) {
+      // If never read, count all messages from others
+      const currentUserId = state.currentUser?.id;
+      unreadCount = convMessages.filter((msg) => msg.senderId !== currentUserId).length;
+    }
+
+    return {
+      conversations: state.conversations.map(c => 
+        c.id === conversationId ? { ...c, unreadCount } : c
+      )
+    };
+  }),
+
   addConversation: (conversation) => set((state) => {
     // Check if conversation already exists
     const exists = state.conversations.some(c => c.id === conversation.id);
@@ -205,6 +255,10 @@ export const useChatStore = create<ChatState>((set) => ({
       }
     };
   }),
+
+  initializeReadReceipts: (readReceipts) => set(() => ({
+    readReceipts
+  })),
 
   removeParticipantFromConversation: (conversationId, userId) => set((state) => {
     const updatedConversations = state.conversations.map(conv => {

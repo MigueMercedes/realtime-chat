@@ -14,7 +14,8 @@ export function setupWebSocketServer(server: Server): WebSocketServer {
   // Heartbeat interval (ping clients every 30 seconds)
   const heartbeatInterval = setInterval(() => {
     wss.clients.forEach((ws) => {
-      if (ws.isAlive === false) {
+      const wsWithAlive = ws as WebSocket & { isAlive?: boolean };
+      if (wsWithAlive.isAlive === false) {
         const metadata = connectionManager.getConnectionMetadata(ws as WebSocket);
         if (metadata) {
           connectionManager.disconnect(ws as WebSocket).catch((error) => {
@@ -23,7 +24,7 @@ export function setupWebSocketServer(server: Server): WebSocketServer {
         }
         return ws.terminate();
       }
-      ws.isAlive = false;
+      wsWithAlive.isAlive = false;
       ws.ping();
     });
   }, 30000);
@@ -61,7 +62,8 @@ export function setupWebSocketServer(server: Server): WebSocketServer {
 
     // Handle pong (response to ping)
     ws.on('pong', () => {
-      (ws as WebSocket & { isAlive?: boolean }).isAlive = true;
+      const wsWithAlive = ws as WebSocket & { isAlive?: boolean };
+      wsWithAlive.isAlive = true;
     });
 
     // Handle incoming messages

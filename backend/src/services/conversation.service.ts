@@ -69,11 +69,8 @@ export class ConversationService {
       conv.participants.forEach(p => allParticipantIds.add(p.user_id));
     });
     
-    // Get presence for all participants
-    const presences = await presenceService.getPresencesForUsers(Array.from(allParticipantIds));
-    
-    // Attach presence to conversations (we'll add it as metadata, not modify the DB structure)
-    // For now, we'll return conversations as-is and handle presence separately in the controller
+    // Note: Presence is handled separately in the controller to attach to response
+    // This keeps the service layer focused on business logic
     return conversations;
   }
 

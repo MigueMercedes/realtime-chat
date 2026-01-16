@@ -73,7 +73,7 @@ export const chatService = {
     status: MessageStatus.SENDING,
   }),
 
-  async getInitialData(): Promise<{ currentUser: User; conversations: Conversation[]; initialMessages: Record<string, Message[]>; initialPresence: Record<string, UserStatus> }> {
+  async getInitialData(): Promise<{ currentUser: User; conversations: Conversation[]; initialMessages: Record<string, Message[]>; initialPresence: Record<string, UserStatus>; initialReadReceipts: Record<string, Set<string>> }> {
     const userId = authService.getUserId();
     if (!userId) {
       throw new Error('Not authenticated');
@@ -125,18 +125,19 @@ export const chatService = {
 
         // Calculate unread count (messages after last_read_at)
         // Messages with timestamp greater than last_read_at are unread
+        // Only count messages from others (not our own)
         let unreadCount = 0;
         if (lastReadAt && messages.length > 0) {
           // Count messages that were created after last_read_at
-          // Use >= to include messages at the exact same time (edge case)
           unreadCount = messages.filter((msg) => {
+            if (msg.senderId === userId) return false; // Don't count our own messages
             const msgTime = new Date(msg.timestamp).getTime();
             const readTime = lastReadAt.getTime();
             return msgTime > readTime;
           }).length;
         } else if (!lastReadAt && messages.length > 0) {
-          // If never read, all messages are unread
-          unreadCount = messages.length;
+          // If never read, count all messages from others
+          unreadCount = messages.filter((msg) => msg.senderId !== userId).length;
         }
 
         // Transform conversation
@@ -160,7 +161,45 @@ export const chatService = {
       });
     });
 
-    return { currentUser, conversations, initialMessages, initialPresence };
+    // Calculate read receipts based on last_read_at of participants
+    // A message is "read" by a participant if their last_read_at is after the message timestamp
+    const initialReadReceipts: Record<string, Set<string>> = {};
+    
+    for (const backendConv of backendConvs) {
+      const messages = initialMessages[backendConv.id] || [];
+      
+      for (const message of messages) {
+        // Only calculate read receipts for messages sent by current user
+        if (message.senderId === userId) {
+          const readByUsers = new Set<string>();
+          
+          // Check each participant's last_read_at
+          for (const participant of backendConv.participants) {
+            // Skip the sender
+            if (participant.user_id === message.senderId) continue;
+            
+            // If participant has last_read_at and it's after message timestamp, they read it
+            if (participant.last_read_at) {
+              const lastReadAt = new Date(participant.last_read_at);
+              const messageTime = new Date(message.timestamp);
+              
+              // Participant read the message if their last_read_at is >= message timestamp
+              // Use >= to include messages read at the exact same time
+              if (lastReadAt.getTime() >= messageTime.getTime()) {
+                readByUsers.add(participant.user_id);
+              }
+            }
+          }
+          
+          // Always create the set, even if empty, to ensure structure is consistent
+          if (readByUsers.size > 0) {
+            initialReadReceipts[message.id] = readByUsers;
+          }
+        }
+      }
+    }
+
+    return { currentUser, conversations, initialMessages, initialPresence, initialReadReceipts };
   },
 
   async getMessages(conversationId: string, limit: number = 50, cursor?: string, after?: Date): Promise<Message[]> {
@@ -214,9 +253,54 @@ export const chatService = {
   },
 
   async getConversationById(conversationId: string): Promise<Conversation> {
+    const userId = authService.getUserId();
+    if (!userId) {
+      throw new Error('Not authenticated');
+    }
+
     const response = await fetchWithAuth(`${API_CONFIG.baseURL}/api/conversations/${conversationId}`);
     const backendConv: BackendConversation = await response.json();
-    return transformConversation(backendConv);
+    
+    // Get participant for current user to calculate unread count
+    const userParticipant = backendConv.participants.find((p) => p.user_id === userId);
+    const lastReadAt = userParticipant?.last_read_at ? new Date(userParticipant.last_read_at) : null;
+
+    // Fetch messages to calculate unread count
+    try {
+      const messagesResponse = await fetchWithAuth(
+        `${API_CONFIG.baseURL}/api/conversations/${conversationId}/messages?limit=50`
+      );
+      const backendMessages: BackendMessage[] = await messagesResponse.json();
+      const messages = backendMessages
+        .map((msg) => {
+          try {
+            return transformMessage(msg);
+          } catch {
+            return null;
+          }
+        })
+        .filter((msg): msg is Message => msg !== null);
+
+      // Calculate unread count
+      let unreadCount = 0;
+      if (lastReadAt && messages.length > 0) {
+        unreadCount = messages.filter((msg) => {
+          if (msg.senderId === userId) return false; // Don't count our own messages
+          const msgTime = new Date(msg.timestamp).getTime();
+          const readTime = lastReadAt.getTime();
+          return msgTime > readTime;
+        }).length;
+      } else if (!lastReadAt && messages.length > 0) {
+        // If never read, count all messages from others
+        unreadCount = messages.filter((msg) => msg.senderId !== userId).length;
+      }
+
+      const lastMessage = messages.length > 0 ? messages[messages.length - 1] : undefined;
+      return transformConversation(backendConv, lastMessage, unreadCount);
+    } catch (error) {
+      // If fetching messages fails, return conversation without unread count
+      return transformConversation(backendConv, undefined, 0);
+    }
   },
 
   async addParticipant(conversationId: string, userId: string): Promise<void> {
