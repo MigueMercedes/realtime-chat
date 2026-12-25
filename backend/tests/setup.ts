@@ -5,7 +5,7 @@ import { createServer } from 'http';
 import app from '../src/app.js';
 import { setupWebSocketServer } from '../src/websocket/wsServer.js';
 
-const TEST_DB_PATH = './prisma/test.db';
+const TEST_DB_PATH = './test.db';
 const TEST_PORT = 3002;
 
 let testServer: ReturnType<typeof createServer> | null = null;

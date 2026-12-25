@@ -8,6 +8,9 @@ Backend completo para sistema de chat en tiempo real con WebSocket nativo, Expre
 # Instalar dependencias
 npm install
 
+# Variables de entorno
+cp .env.example .env
+
 # Generar Prisma Client
 npm run prisma:generate
 

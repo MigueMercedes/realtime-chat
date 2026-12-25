@@ -98,6 +98,7 @@ cd realtime-chat
 ```bash
 cd backend
 npm install
+cp .env.example .env
 ```
 
 3. **Configurar base de datos del backend**

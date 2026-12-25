@@ -116,7 +116,8 @@ describe('E2E Demo - Complete Chat System Functionality', () => {
       },
     }));
 
-    const received2 = await waitForWebSocketEvent(wsA, 'message', 5000);
+    // Alice also gets the echo of her own message, so wait for Bob's
+    const received2 = await waitForWebSocketEvent(wsA, 'message', 5000, m => m.data.senderId === userB);
     expect(received2.data.content).toBe(message2);
     expect(received2.data.replyToId).toBe(received1.data.id);
     console.log(`✅ Reply sent by Bob with replyToId: "${message2}"\n`);

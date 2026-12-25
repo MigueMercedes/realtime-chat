@@ -105,7 +105,7 @@ export function waitForWebSocketMessage(ws: any, timeout: number = 5000): Promis
   });
 }
 
-export function waitForWebSocketEvent(ws: any, eventType: string, timeout: number = 5000): Promise<any> {
+export function waitForWebSocketEvent(ws: any, eventType: string, timeout: number = 5000, matches: (message: any) => boolean = () => true): Promise<any> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error(`Timeout waiting for WebSocket event: ${eventType}`));
@@ -114,7 +114,7 @@ export function waitForWebSocketEvent(ws: any, eventType: string, timeout: numbe
     const messageHandler = (data: Buffer) => {
       try {
         const message = JSON.parse(data.toString());
-        if (message.event === eventType) {
+        if (message.event === eventType && matches(message)) {
           clearTimeout(timer);
           ws.removeListener('message', messageHandler);
           resolve(message);
